@@ -66,6 +66,20 @@ def require_target_membership(
         require_active_membership(db, user_uuid, int(membership.gym_id))
 
 
+def require_photo_access(
+    db: Session,
+    user_uuid: str,
+    actor: models.User,
+    membership: models.GymMembership,
+) -> None:
+    """Allow users to manage their own photo and admins to manage gym members."""
+    if user_uuid == str(actor.user_uuid):
+        return
+    if not has_platform_role(db, str(actor.user_uuid)):
+        raise HTTPException(status_code=403, detail="You may only manage your own photo")
+    require_target_membership(db, user_uuid, actor, membership)
+
+
 @router.post("/", response_model=schemas.UserResponse)
 @limiter.limit(REGISTRATION_LIMIT)
 def create_user(
@@ -622,10 +636,10 @@ async def upload_photo(
     offset_x: Optional[float] = Form(0.0),
     offset_y: Optional[float] = Form(0.0),
     db: Session = Depends(get_db),
-    admin: models.User = Depends(get_admin_user),
+    admin: models.User = Depends(get_current_user),
     membership: models.GymMembership = Depends(get_active_user_membership),
 ):
-    require_target_membership(db, user_uuid, admin, membership)
+    require_photo_access(db, user_uuid, admin, membership)
     user = db.query(models.User).filter(models.User.user_uuid == user_uuid, models.User.is_current).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -665,18 +679,15 @@ async def upload_photo(
     os.makedirs(uploads_dir, exist_ok=True)
 
     # Generate unique filename (sanitized extension)
-    filename = f"{user_uuid}{ext}"
+    filename = f"{user_uuid}-{uuid.uuid4().hex}{ext}"
     file_path = os.path.join(uploads_dir, filename)
 
-    # Delete old photo if exists
     old_url = user.profile_image_url
+    old_path = None
     if old_url:
-        old_filename = os.path.basename(old_url)
-        old_path = os.path.join(uploads_dir, old_filename)
-        if os.path.exists(old_path):
-            os.remove(old_path)
+        old_path = os.path.join(uploads_dir, os.path.basename(old_url))
 
-    # Save validated content
+    # Write the replacement before changing the database record.
     with open(file_path, "wb") as buffer:
         buffer.write(contents)
 
@@ -684,7 +695,16 @@ async def upload_photo(
     user.profile_image_url = f"/uploads/photos/{filename}"
     user.image_offset_x = offset_x
     user.image_offset_y = offset_y
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        if os.path.exists(file_path):
+            os.remove(file_path)
+        raise
+
+    if old_path and old_path != file_path and os.path.exists(old_path):
+        os.remove(old_path)
 
     return {
         "message": "Photo updated",
@@ -700,10 +720,10 @@ def delete_photo(
     request: Request,
     user_uuid: str,
     db: Session = Depends(get_db),
-    admin: models.User = Depends(get_admin_user),
+    admin: models.User = Depends(get_current_user),
     membership: models.GymMembership = Depends(get_active_user_membership),
 ):
-    require_target_membership(db, user_uuid, admin, membership)
+    require_photo_access(db, user_uuid, admin, membership)
     user = db.query(models.User).filter(models.User.user_uuid == user_uuid, models.User.is_current).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -733,11 +753,11 @@ def update_photo_position(
     offset_x: float = 0.0,
     offset_y: float = 0.0,
     db: Session = Depends(get_db),
-    admin: models.User = Depends(get_admin_user),
+    admin: models.User = Depends(get_current_user),
     membership: models.GymMembership = Depends(get_active_user_membership),
 ):
     """Update just the photo position offsets without uploading a new photo."""
-    require_target_membership(db, user_uuid, admin, membership)
+    require_photo_access(db, user_uuid, admin, membership)
     user = db.query(models.User).filter(models.User.user_uuid == user_uuid, models.User.is_current).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")

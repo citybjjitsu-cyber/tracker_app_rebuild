@@ -16,6 +16,10 @@ services:
     buildCommand: cd backend && pip install uv && uv sync
     startCommand: cd backend && uv run alembic upgrade head && uv run uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
+    disk:
+      name: ckb-tracker-uploads-dev
+      mountPath: /opt/render/project/src/backend/uploads
+      sizeGB: 1
     envVars:
       - key: DATABASE_URL
         fromDatabase:

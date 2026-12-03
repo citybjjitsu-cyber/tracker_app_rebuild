@@ -12,6 +12,7 @@ import { formatDate } from '@/lib/utils';
 import type { DashboardStats, AttendanceTrend, ClassFeedback, Attendance, Comment, FeedbackRating } from '@/types';
 import { CommentFeed } from '@/components/comments/CommentFeed';
 import { StudentQuickActions } from '@/components/portal/StudentQuickActions';
+import { ProfilePhotoEditor } from '@/components/portal/ProfilePhotoEditor';
 import { Bar, Doughnut } from 'react-chartjs-2';
 import { Shield, Lock, Mail, AlertCircle } from 'lucide-react';
 import {
@@ -46,6 +47,7 @@ export default function PortalPage() {
   const [comments, setComments] = useState<Comment[]>([]);
   const [isLoadingComments, setIsLoadingComments] = useState(false);
   const [commentsError, setCommentsError] = useState(false);
+  const [profilePhoto, setProfilePhoto] = useState<Pick<NonNullable<typeof user>, 'profile_image_url' | 'image_offset_x' | 'image_offset_y'>>({});
 
   useEffect(() => {
     if (activeTab === 'comments') loadComments();
@@ -233,7 +235,13 @@ export default function PortalPage() {
 
   return (
     <div className="max-w-6xl min-w-0 mx-auto px-4 sm:px-0">
-      <ProfileHeader user={user} onLogout={handleLogout} className="mb-6" />
+      <ProfileHeader user={{ ...user, ...profilePhoto }} onLogout={handleLogout} className="mb-6" />
+
+      <ProfilePhotoEditor user={{ ...user, ...profilePhoto }} onUserChange={(updatedUser) => setProfilePhoto({
+        profile_image_url: updatedUser.profile_image_url,
+        image_offset_x: updatedUser.image_offset_x,
+        image_offset_y: updatedUser.image_offset_y,
+      })} />
 
       <StudentQuickActions
         pendingFeedbackCount={pendingFeedback.length}
