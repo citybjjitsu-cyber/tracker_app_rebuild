@@ -47,6 +47,7 @@ export default function PortalPage() {
   const [comments, setComments] = useState<Comment[]>([]);
   const [isLoadingComments, setIsLoadingComments] = useState(false);
   const [commentsError, setCommentsError] = useState(false);
+  const [isPhotoEditorOpen, setIsPhotoEditorOpen] = useState(false);
   const [profilePhoto, setProfilePhoto] = useState<Pick<NonNullable<typeof user>, 'profile_image_url' | 'image_offset_x' | 'image_offset_y'>>({});
 
   useEffect(() => {
@@ -235,9 +236,9 @@ export default function PortalPage() {
 
   return (
     <div className="max-w-6xl min-w-0 mx-auto px-4 sm:px-0">
-      <ProfileHeader user={{ ...user, ...profilePhoto }} onLogout={handleLogout} className="mb-6" />
+      <ProfileHeader user={{ ...user, ...profilePhoto }} onLogout={handleLogout} onPhotoClick={() => setIsPhotoEditorOpen(true)} className="mb-6" />
 
-      <ProfilePhotoEditor user={{ ...user, ...profilePhoto }} onUserChange={(updatedUser) => setProfilePhoto({
+      <ProfilePhotoEditor user={{ ...user, ...profilePhoto }} open={isPhotoEditorOpen} onClose={() => setIsPhotoEditorOpen(false)} onUserChange={(updatedUser) => setProfilePhoto({
         profile_image_url: updatedUser.profile_image_url,
         image_offset_x: updatedUser.image_offset_x,
         image_offset_y: updatedUser.image_offset_y,
