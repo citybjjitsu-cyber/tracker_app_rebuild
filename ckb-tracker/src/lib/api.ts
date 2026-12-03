@@ -322,9 +322,8 @@ export const usersApi = {
     return response.data;
   },
   updatePhotoPosition: async (uuid: string, offsetX: number, offsetY: number) => {
-    const response = await api.put(`/users/${uuid}/photo-position`, {
-      offset_x: offsetX,
-      offset_y: offsetY
+    const response = await api.put(`/users/${uuid}/photo-position`, null, {
+      params: { offset_x: offsetX, offset_y: offsetY },
     });
     return response.data;
   },

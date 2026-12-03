@@ -960,7 +960,7 @@ describe('usersApi (additional)', () => {
     vi.mocked(axios.default.put).mockResolvedValue({ data: { message: 'updated' } })
     const result = await apiModule.usersApi.updatePhotoPosition('u1', 10, 20)
 
-    expect(axios.default.put).toHaveBeenCalledWith('/users/u1/photo-position', { offset_x: 10, offset_y: 20 })
+    expect(axios.default.put).toHaveBeenCalledWith('/users/u1/photo-position', null, { params: { offset_x: 10, offset_y: 20 } })
     expect(result.message).toBe('updated')
   })
 

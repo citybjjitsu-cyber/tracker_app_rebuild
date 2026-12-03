@@ -12,8 +12,6 @@ import { useAuth } from '@/hooks/useAuth';
 import { cn, formatDate, debounce, DAYS_OF_WEEK, getAppTimezone, toDateStringInTimezone } from '@/lib/utils';
 import type { User, ClassSchedule, Attendance } from '@/types';
 import { 
-  Camera, 
-  Trash2, 
   CheckCircle2, 
   Clock,
   UserPlus,
@@ -44,20 +42,7 @@ export default function CheckInPage() {
   const [sessionTimeLeft, setSessionTimeLeft] = useState(120);
   const [showNewMemberForm, setShowNewMemberForm] = useState(false);
   const [showCompleteConfirm, setShowCompleteConfirm] = useState(false);
-  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
-  const [showPhotoUpload, setShowPhotoUpload] = useState(false);
-  const [photoMethod, setPhotoMethod] = useState<'upload' | 'camera'>('upload');
-  const [cameraError, setCameraError] = useState<string | null>(null);
-  const [isCameraInitializing, setIsCameraInitializing] = useState(false);
-  const [showPhotoPositionModal, setShowPhotoPositionModal] = useState(false);
-  const [pendingPhotoFile, setPendingPhotoFile] = useState<File | null>(null);
-  const [pendingPhotoPreview, setPendingPhotoPreview] = useState<string | null>(null);
-  const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const attendanceRequestId = useRef(0);
-  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const [newMember, setNewMember] = useState({
     first_name: '',
     last_name: '',
@@ -165,24 +150,6 @@ export default function CheckInPage() {
     }
   }, [selectedUser, sessionTimeLeft]);
 
-  useEffect(() => {
-    if (videoRef.current && cameraStream) {
-      videoRef.current.srcObject = cameraStream;
-    }
-    return () => {
-      if (cameraStream) {
-        cameraStream.getTracks().forEach(track => track.stop());
-      }
-    };
-  }, [cameraStream]);
-
-  useEffect(() => {
-    return () => {
-      if (cameraStream) {
-        cameraStream.getTracks().forEach(track => track.stop());
-      }
-    };
-  }, []);
 
   const handleSearch = useMemo(
     () => debounce(async (query: string) => {
@@ -322,7 +289,6 @@ export default function CheckInPage() {
         setIsFormLoading(false);
       }
     }
-    stopCamera();
     setPendingCheckIns([]);
     closePinModal();
     router.push('/portal');
@@ -360,148 +326,6 @@ export default function CheckInPage() {
     } catch (error) {
       console.error('Create member error:', error);
       alert('Failed to create member');
-    } finally {
-      setIsFormLoading(false);
-    }
-  };
-
-  const startCamera = async () => {
-    setCameraError(null);
-    setIsCameraInitializing(true);
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ 
-        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } 
-      });
-      setCameraStream(stream);
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-      }
-    } catch (error: unknown) {
-      console.error('Camera access error:', error);
-      const err = error as { name?: string; message?: string };
-      if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
-        setCameraError('Camera permission denied. Please allow camera access in your browser settings.');
-      } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
-        setCameraError('No camera found on this device.');
-      } else if (err.name === 'NotReadableError' || err.name === 'TrackStartError') {
-        setCameraError('Camera is in use by another app or browser tab.');
-      } else {
-        setCameraError('Could not access camera. Please check permissions.');
-      }
-    } finally {
-      setIsCameraInitializing(false);
-    }
-  };
-
-  const stopCamera = () => {
-    if (cameraStream) {
-      cameraStream.getTracks().forEach(track => track.stop());
-      setCameraStream(null);
-    }
-    setCameraError(null);
-    setPhotoMethod('upload');
-  };
-
-  const capturePhoto = async () => {
-    if (!videoRef.current || !canvasRef.current || !selectedUser) return;
-    
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.drawImage(video, 0, 0);
-      canvas.toBlob(async (blob) => {
-        if (blob && selectedUser) {
-          const file = new File([blob], 'photo.jpg', { type: 'image/jpeg' });
-          await uploadPhoto(file);
-        }
-      }, 'image/jpeg', 0.8);
-    }
-    stopCamera();
-  };
-
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file && selectedUser) {
-      await uploadPhoto(file);
-    }
-  };
-
-  const uploadPhoto = async (file: File) => {
-    if (!selectedUser) return;
-    const preview = URL.createObjectURL(file);
-    setPendingPhotoFile(file);
-    setPendingPhotoPreview(preview);
-    setDragOffset({ x: 0, y: 0 });
-    setShowPhotoPositionModal(true);
-    stopCamera();
-  };
-
-  const handleConfirmPhotoPosition = async () => {
-    if (!selectedUser || !pendingPhotoFile) return;
-    setIsUploadingPhoto(true);
-    try {
-      const updatedUser = await usersApi.uploadPhoto(
-        selectedUser.user_uuid, 
-        pendingPhotoFile, 
-        dragOffset.x, 
-        dragOffset.y
-      );
-      setSelectedUser({ 
-        ...selectedUser, 
-        profile_image_url: updatedUser.profile_image_url,
-        image_offset_x: updatedUser.image_offset_x,
-        image_offset_y: updatedUser.image_offset_y
-      });
-      setShowPhotoPositionModal(false);
-      setPendingPhotoFile(null);
-      setPendingPhotoPreview(null);
-    } catch (error) {
-      console.error('Photo upload error:', error);
-      alert('Failed to upload photo');
-    } finally {
-      setIsUploadingPhoto(false);
-    }
-  };
-
-  const handleRetakePhoto = () => {
-    setShowPhotoPositionModal(false);
-    setPendingPhotoFile(null);
-    if (pendingPhotoPreview) {
-      URL.revokeObjectURL(pendingPhotoPreview);
-    }
-    setPendingPhotoPreview(null);
-    setDragOffset({ x: 0, y: 0 });
-  };
-
-  const handlePhotoDrag = (e: React.MouseEvent) => {
-    const container = e.currentTarget as HTMLDivElement;
-    const rect = container.getBoundingClientRect();
-    const centerX = rect.width / 2;
-    const centerY = rect.height / 2;
-    const mouseX = e.clientX - rect.left;
-    const mouseY = e.clientY - rect.top;
-    const offsetX = (mouseX - centerX) / centerX;
-    const offsetY = (mouseY - centerY) / centerY;
-    setDragOffset({
-      x: Math.max(-1, Math.min(1, -offsetX)),
-      y: Math.max(-1, Math.min(1, -offsetY))
-    });
-  };
-
-  const handleDeletePhoto = async () => {
-    if (!selectedUser) return;
-    if (!confirm('Delete profile photo?')) return;
-    setIsFormLoading(true);
-    try {
-      await usersApi.deletePhoto(selectedUser.user_uuid);
-      setSelectedUser({ ...selectedUser, profile_image_url: undefined });
-    } catch (error) {
-      console.error('Delete photo error:', error);
-      alert('Failed to delete photo');
     } finally {
       setIsFormLoading(false);
     }
@@ -793,13 +617,7 @@ export default function CheckInPage() {
                    className="w-full h-full rounded-[10px]"
                   />
                 </div>
-                <button
-                  onClick={() => setShowPhotoUpload(!showPhotoUpload)}
-                  className="absolute -bottom-1 -right-1 w-7 h-7 bg-primary-container text-white rounded-full flex items-center justify-center hover:bg-inverse-primary transition-colors shadow-lg"
-                >
-                   <Camera className="w-3.5 h-3.5" />
-                 </button>
-                 <span className="mt-2 block bg-primary-container/20 text-primary px-3 py-1 rounded text-[10px] font-bold uppercase tracking-widest text-center">
+                  <span className="mt-2 block bg-primary-container/20 text-primary px-3 py-1 rounded text-[10px] font-bold uppercase tracking-widest text-center">
                    Active
                  </span>
                </div>
@@ -832,73 +650,6 @@ export default function CheckInPage() {
               </div>
             </div>
           </div>
-
-          {showPhotoUpload && (
-            <div className="rounded-xl border border-outline-variant/10 bg-surface-container-low p-4">
-              <div className="flex gap-2 mb-3">
-                <Button
-                  variant={photoMethod === 'camera' ? 'primary' : 'outline'}
-                  size="sm"
-                  className="flex-1"
-                  onClick={() => { setPhotoMethod('camera'); startCamera(); }}
-                >
-                  <Camera className="w-4 h-4 mr-1" /> Camera
-                </Button>
-              </div>
-
-              {photoMethod === 'upload' ? (
-                <input
-                  type="file"
-                  accept="image/*"
-                  ref={fileInputRef}
-                  onChange={handleFileUpload}
-                  className="hidden"
-                />
-              ) : cameraStream ? (
-                <div className="space-y-2">
-                  <video ref={videoRef} autoPlay playsInline muted className="w-full max-w-sm mx-auto rounded-lg" />
-                  <div className="flex gap-2 justify-center">
-                    <Button size="sm" onClick={capturePhoto} disabled={isUploadingPhoto}>
-                      Capture
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={stopCamera}>
-                      Cancel
-                    </Button>
-                  </div>
-                </div>
-              ) : cameraError ? (
-                <div className="text-center py-2">
-                  <p className="text-sm text-on-error-container mb-2">{cameraError}</p>
-                  <Button variant="outline" size="sm" onClick={startCamera}>
-                    Try Again
-                  </Button>
-                </div>
-              ) : isCameraInitializing ? (
-                <div className="text-center py-2">
-                  <p className="text-sm text-on-surface-variant">Initializing camera...</p>
-                </div>
-              ) : (
-                <div className="text-center py-2">
-                  <Button variant="outline" size="sm" onClick={startCamera}>
-                    Start Camera
-                  </Button>
-                </div>
-              )}
-
-              <div className="flex gap-2 mt-3 justify-center">
-                {photoMethod === 'upload' && (
-                  <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()} disabled={isUploadingPhoto}>
-                    Choose Photo
-                  </Button>
-                )}
-                {selectedUser.profile_image_url && (
-                  <Button variant="ghost" size="sm" onClick={handleDeletePhoto} className="text-error hover:text-on-error-container">
-                    <Trash2 className="w-4 h-4 mr-1" /> Delete
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
 
             <div className="rounded-xl border border-outline-variant/10 bg-surface-container-low p-6">
             <div className="flex justify-between items-end border-b border-outline-variant/20 pb-4 mb-6">
@@ -1140,68 +891,6 @@ export default function CheckInPage() {
         </div>
       )}
 
-      <canvas ref={canvasRef} className="hidden" />
-
-      {showPhotoPositionModal && pendingPhotoPreview && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-          <div className="bg-surface rounded-xl p-6 max-w-md w-full border border-outline-variant/10">
-            <h3 className="text-lg font-bold text-on-surface font-headline mb-4">
-              Adjust Photo Position
-            </h3>
-            <p className="text-sm text-on-surface-variant mb-4">
-              Drag the photo to position it within the circle
-            </p>
-            <div 
-              className="relative w-48 h-48 mx-auto rounded-full overflow-hidden cursor-move bg-surface-container-lowest border-4 border-outline-variant/30"
-              onMouseDown={(e) => {
-                const container = e.currentTarget as HTMLDivElement;
-                const handleMouseMove = (moveEvent: MouseEvent) => {
-                  const rect = container.getBoundingClientRect();
-                  const centerX = rect.width / 2;
-                  const centerY = rect.height / 2;
-                  const mouseX = moveEvent.clientX - rect.left;
-                  const mouseY = moveEvent.clientY - rect.top;
-                  const offsetX = (mouseX - centerX) / centerX;
-                  const offsetY = (mouseY - centerY) / centerY;
-                  setDragOffset({
-                    x: Math.max(-1, Math.min(1, -offsetX)),
-                    y: Math.max(-1, Math.min(1, -offsetY))
-                  });
-                };
-                const handleMouseUp = () => {
-                  document.removeEventListener('mousemove', handleMouseMove);
-                  document.removeEventListener('mouseup', handleMouseUp);
-                };
-                document.addEventListener('mousemove', handleMouseMove);
-                document.addEventListener('mouseup', handleMouseUp);
-              }}
-            >
-              <img
-                src={pendingPhotoPreview}
-                alt="Position preview"
-                className="absolute w-[200%] h-[200%] max-w-none"
-                style={{
-                  objectPosition: `${50 - dragOffset.x * 50}% ${50 - dragOffset.y * 50}%`,
-                  left: '0',
-                  top: '0',
-                  width: '100%',
-                  height: '100%',
-                  objectFit: 'cover'
-                }}
-                draggable={false}
-              />
-            </div>
-            <div className="flex gap-3 mt-6">
-              <Button variant="outline" className="flex-1" onClick={handleRetakePhoto}>
-                Retake
-              </Button>
-              <Button className="flex-1" onClick={handleConfirmPhotoPosition} disabled={isUploadingPhoto}>
-                {isUploadingPhoto ? 'Saving...' : 'Confirm'}
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
