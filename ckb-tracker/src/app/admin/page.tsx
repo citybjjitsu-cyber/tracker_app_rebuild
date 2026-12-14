@@ -28,17 +28,20 @@ import {
   dashboardApi,
   classInstancesApi,
   teacherRostersApi,
+  gymSettingsApi,
   newsApi,
   rankTiersApi,
   pointsAdjustmentsApi,
   inviteApi,
   resetApi,
+  membershipsApi,
+  setActiveGymId,
   api,
 } from '@/lib/api';
 import type { AttendanceOverview } from '@/lib/api';
 import { cn, formatDate, DAYS_OF_WEEK, getRankColor } from '@/lib/utils';
 import { Camera, Plus, Shield, X, Edit3, UserX, UserCheck } from 'lucide-react';
-import type { User, ClassSchedule, Role, Term, TermTarget, Curriculum, Lesson, GymLocation, ClassType, Rank, News, ClassInstance, ClassTeacherRoster, FeedbackStats, AttendanceTrend, DashboardStats, ClassFeedback, RankTier, PointsAdjustment, UserProgress, InviteRecord } from '@/types';
+import type { User, ClassSchedule, Role, Term, TermTarget, Curriculum, Lesson, GymLocation, ClassType, Rank, News, ClassInstance, ClassTeacherRoster, FeedbackStats, AttendanceTrend, DashboardStats, ClassFeedback, RankTier, PointsAdjustment, UserProgress, InviteRecord, GymBranding } from '@/types';
 import { Bar } from 'react-chartjs-2';
 import {
   Chart as ChartJS,
@@ -65,6 +68,8 @@ export default function AdminPage() {
   const [curricula, setCurricula] = useState<Curriculum[]>([]);
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [gymLocations, setGymLocations] = useState<GymLocation[]>([]);
+  const [adminGymOptions, setAdminGymOptions] = useState<Array<{ gym_id: number; gym?: GymLocation }>>([]);
+  const [selectedAdminGymId, setSelectedAdminGymId] = useState<number | null>(null);
   const [classTypes, setClassTypes] = useState<ClassType[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
@@ -115,9 +120,19 @@ export default function AdminPage() {
   const [classInstanceForm, setClassInstanceForm] = useState({ class_id: '', date: '', lesson_id: '', teacher_uuid: '' });
   const [classInstances, setClassInstances] = useState<ClassInstance[]>([]);
   const [teachers, setTeachers] = useState<User[]>([]);
-  const [teacherAssignmentForm, setTeacherAssignmentForm] = useState({ class_id: '', date: '', teacher_uuid: '' });
+  const [teacherAssignmentForm, setTeacherAssignmentForm] = useState({ class_id: '', date: '', teacher_uuid: '', secondary_teacher_uuids: [] as string[] });
   const [teacherRosters, setTeacherRosters] = useState<ClassTeacherRoster[]>([]);
-  const [teacherRosterForm, setTeacherRosterForm] = useState({ class_id: '', teacher_uuid: '', start_date: '', end_date: '', assignment_role: 'primary', priority: '0' });
+  const [teacherRosterForm, setTeacherRosterForm] = useState({ class_id: '', teacher_uuid: '', secondary_teacher_uuids: [] as string[], start_date: '', end_date: '', assignment_role: 'primary', priority: '0' });
+  const [teacherDashboardVisibility, setTeacherDashboardVisibility] = useState<'all_gym_teachers' | 'rostered_teachers_only'>('all_gym_teachers');
+  const [brandingForm, setBrandingForm] = useState<Omit<GymBranding, 'gym_id'>>({
+    primary_color: '#111827',
+    secondary_color: '#374151',
+    accent_color: '#f59e0b',
+    background_color: '#f8fafc',
+    foreground_color: '#111827',
+    logo_asset_url: '',
+    enabled: false,
+  });
 
   const [dbStats, setDbStats] = useState<Record<string, unknown> | null>(null);
   const [feedbackStats, setFeedbackStats] = useState<FeedbackStats | null>(null);
@@ -270,9 +285,21 @@ export default function AdminPage() {
     };
   }, [cameraStream]);
 
-  async function loadAllData() {
+  async function loadAllData(gymOverride?: number) {
     setUserLoadError('');
     setIsLoadingUsers(true);
+
+    try {
+      const memberships = await membershipsApi.me();
+      setAdminGymOptions(memberships);
+      const selected = gymOverride ?? selectedAdminGymId ?? memberships.find((membership) => membership.is_primary)?.gym_id ?? memberships[0]?.gym_id;
+      if (selected) {
+        setSelectedAdminGymId(selected);
+        setActiveGymId(selected);
+      }
+    } catch (error) {
+      console.error('Error loading admin gym memberships:', error);
+    }
 
     const results = await Promise.allSettled([
       usersApi.list(showInactive),
@@ -839,9 +866,15 @@ export default function AdminPage() {
         class_id: Number(teacherAssignmentForm.class_id),
         class_date: teacherAssignmentForm.date,
         teacher_uuid: teacherAssignmentForm.teacher_uuid,
+        teacher_assignments: [
+          { teacher_uuid: teacherAssignmentForm.teacher_uuid, assignment_role: 'primary', priority: 0 },
+          ...teacherAssignmentForm.secondary_teacher_uuids
+            .filter((teacherUuid) => teacherUuid !== teacherAssignmentForm.teacher_uuid)
+            .map((teacherUuid) => ({ teacher_uuid: teacherUuid, assignment_role: 'secondary' as const, priority: 0 })),
+        ],
       });
       loadClassInstances();
-      setTeacherAssignmentForm({ class_id: '', date: '', teacher_uuid: '' });
+      setTeacherAssignmentForm({ class_id: '', date: '', teacher_uuid: '', secondary_teacher_uuids: [] });
       alert('Teacher assigned');
     } catch (error) {
       console.error('Error assigning teacher:', error);
@@ -922,26 +955,85 @@ export default function AdminPage() {
 
   async function loadTeacherRosters() {
     try {
-      setTeacherRosters(await teacherRostersApi.list());
+      const [rosters, setting, branding] = await Promise.all([
+        teacherRostersApi.list(),
+        gymSettingsApi.getTeacherDashboardVisibility(),
+        gymSettingsApi.getBranding(),
+      ]);
+      setTeacherRosters(rosters);
+      setTeacherDashboardVisibility(setting.teacher_dashboard_visibility);
+      setBrandingForm({
+        primary_color: branding.primary_color,
+        secondary_color: branding.secondary_color,
+        accent_color: branding.accent_color,
+        background_color: branding.background_color,
+        foreground_color: branding.foreground_color,
+        logo_asset_url: branding.logo_asset_url || '',
+        enabled: branding.enabled,
+      });
     } catch (error) {
       console.error('Error loading recurring rosters:', error);
     }
   }
 
+  const saveTeacherDashboardVisibility = async () => {
+    try {
+      await gymSettingsApi.updateTeacherDashboardVisibility(teacherDashboardVisibility);
+    } catch (error) {
+      console.error('Error updating teacher dashboard visibility:', error);
+      alert('Failed to update teacher dashboard visibility');
+    }
+  };
+
+  const saveBranding = async () => {
+    try {
+      await gymSettingsApi.updateBranding(brandingForm);
+    } catch (error) {
+      console.error('Error updating gym branding:', error);
+      alert('Failed to update gym branding');
+    }
+  };
+
+  const uploadBrandingLogo = async (file: File) => {
+    try {
+      const branding = await gymSettingsApi.uploadBrandingLogo(file);
+      setBrandingForm((current) => ({ ...current, logo_asset_url: branding.logo_asset_url || '' }));
+    } catch (error) {
+      console.error('Error uploading gym logo:', error);
+      alert('Failed to upload gym logo');
+    }
+  };
+
+  const changeAdminGym = (gymId: number) => {
+    setSelectedAdminGymId(gymId);
+    setActiveGymId(gymId);
+    setUsers([]);
+    setClasses([]);
+    loadAllData(gymId);
+  };
+
   const handleCreateTeacherRoster = async () => {
     if (!teacherRosterForm.class_id || !teacherRosterForm.teacher_uuid) return;
     setIsProcessing(true);
     try {
-      await teacherRostersApi.create({
+      const base = {
         class_id: Number(teacherRosterForm.class_id),
-        teacher_uuid: teacherRosterForm.teacher_uuid,
         start_date: teacherRosterForm.start_date || undefined,
         end_date: teacherRosterForm.end_date || undefined,
-        assignment_role: teacherRosterForm.assignment_role,
         priority: Number(teacherRosterForm.priority) || 0,
-      });
+      };
+      await teacherRostersApi.create({ ...base, teacher_uuid: teacherRosterForm.teacher_uuid, assignment_role: 'primary' });
+      await Promise.all(
+        teacherRosterForm.secondary_teacher_uuids
+          .filter((teacherUuid) => teacherUuid !== teacherRosterForm.teacher_uuid)
+          .map((teacherUuid) => teacherRostersApi.create({
+            ...base,
+            teacher_uuid: teacherUuid,
+            assignment_role: 'secondary',
+          }))
+      );
       await loadTeacherRosters();
-      setTeacherRosterForm({ class_id: '', teacher_uuid: '', start_date: '', end_date: '', assignment_role: 'primary', priority: '0' });
+      setTeacherRosterForm({ class_id: '', teacher_uuid: '', secondary_teacher_uuids: [], start_date: '', end_date: '', assignment_role: 'primary', priority: '0' });
     } catch (error) {
       console.error('Error creating recurring roster:', error);
       alert('Failed to create recurring roster');
@@ -1057,6 +1149,23 @@ export default function AdminPage() {
     <>
       <div className="max-w-7xl mx-auto px-4 sm:px-0">
         {user && <ProfileHeader user={user} onLogout={() => logout()} className="mb-6" />}
+
+        {adminGymOptions.length > 0 && (
+          <div className="mb-6 flex items-end gap-3 rounded-lg border border-outline-variant/20 bg-surface-container-low p-3">
+            <Select
+              label="Active gym"
+              value={selectedAdminGymId?.toString() || ''}
+              onChange={(event) => changeAdminGym(Number(event.target.value))}
+              options={adminGymOptions.map((membership) => ({
+                value: membership.gym_id.toString(),
+                label: membership.gym?.name || `Gym ${membership.gym_id}`,
+              }))}
+            />
+            <p className="pb-2 text-xs text-on-surface-variant">
+              Classes, teachers, rosters, attendance, and branding use this gym context.
+            </p>
+          </div>
+        )}
 
       <div className="flex gap-4 mb-6 border-b border-outline-variant/20 overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
         {visibleTabs.map((tab) => (
@@ -1299,7 +1408,7 @@ export default function AdminPage() {
                 {userLoadError && (
                   <div className="flex items-center justify-between gap-4 mb-4 rounded-lg bg-red-50 dark:bg-red-900/20 p-3">
                     <p className="text-sm text-red-600 dark:text-red-400">{userLoadError}</p>
-                    <Button variant="outline" size="sm" onClick={loadAllData}>
+                  <Button variant="outline" size="sm" onClick={() => loadAllData()}>
                       Retry
                     </Button>
                   </div>
@@ -2511,12 +2620,30 @@ export default function AdminPage() {
                     value={teacherAssignmentForm.date}
                     onChange={(e) => setTeacherAssignmentForm({ ...teacherAssignmentForm, date: e.target.value })}
                   />
-                  <Select
-                    label="Teacher"
-                    value={teacherAssignmentForm.teacher_uuid}
-                    onChange={(e) => setTeacherAssignmentForm({ ...teacherAssignmentForm, teacher_uuid: e.target.value })}
-                    options={[{ value: '', label: 'Select...' }, ...teachers.map(t => ({ value: t.user_uuid, label: `${t.first_name} ${t.last_name} (${t.rank})` }))]}
-                  />
+                   <Select
+                     label="Teacher"
+                     value={teacherAssignmentForm.teacher_uuid}
+                     onChange={(e) => setTeacherAssignmentForm({ ...teacherAssignmentForm, teacher_uuid: e.target.value })}
+                     options={[{ value: '', label: 'Select...' }, ...teachers.map(t => ({ value: t.user_uuid, label: `${t.first_name} ${t.last_name} (${t.rank})` }))]}
+                   />
+                   <label className="block text-sm font-medium text-slate-700">
+                     Secondary teachers
+                     <select
+                       multiple
+                       value={teacherAssignmentForm.secondary_teacher_uuids}
+                       onChange={(event) => setTeacherAssignmentForm({
+                         ...teacherAssignmentForm,
+                         secondary_teacher_uuids: Array.from(event.target.selectedOptions, (option) => option.value),
+                       })}
+                       className="mt-1 min-h-24 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                     >
+                       {teachers.filter((teacher) => teacher.user_uuid !== teacherAssignmentForm.teacher_uuid).map((teacher) => (
+                         <option key={teacher.user_uuid} value={teacher.user_uuid}>
+                           {teacher.first_name} {teacher.last_name} ({teacher.rank})
+                         </option>
+                       ))}
+                     </select>
+                   </label>
                   <Button onClick={handleCreateTeacherAssignment} disabled={isProcessing}>
                     💾 Save Teacher Assignment
                   </Button>
@@ -2575,12 +2702,30 @@ export default function AdminPage() {
                     onChange={(e) => setTeacherRosterForm({ ...teacherRosterForm, class_id: e.target.value })}
                     options={[{ value: '', label: 'Select...' }, ...classes.map(c => ({ value: c.id.toString(), label: `${c.class_name} (${c.day || 'unscheduled'})` }))]}
                   />
-                  <Select
-                    label="Teacher"
-                    value={teacherRosterForm.teacher_uuid}
-                    onChange={(e) => setTeacherRosterForm({ ...teacherRosterForm, teacher_uuid: e.target.value })}
-                    options={[{ value: '', label: 'Select...' }, ...teachers.map(t => ({ value: t.user_uuid, label: `${t.first_name} ${t.last_name} (${t.rank})` }))]}
-                  />
+                   <Select
+                     label="Primary teacher"
+                     value={teacherRosterForm.teacher_uuid}
+                     onChange={(e) => setTeacherRosterForm({ ...teacherRosterForm, teacher_uuid: e.target.value })}
+                     options={[{ value: '', label: 'Select...' }, ...teachers.map(t => ({ value: t.user_uuid, label: `${t.first_name} ${t.last_name} (${t.rank})` }))]}
+                   />
+                   <label className="block text-sm font-medium text-slate-700">
+                     Secondary teachers
+                     <select
+                       multiple
+                       value={teacherRosterForm.secondary_teacher_uuids}
+                       onChange={(event) => setTeacherRosterForm({
+                         ...teacherRosterForm,
+                         secondary_teacher_uuids: Array.from(event.target.selectedOptions, (option) => option.value),
+                       })}
+                       className="mt-1 min-h-24 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                     >
+                       {teachers.filter((teacher) => teacher.user_uuid !== teacherRosterForm.teacher_uuid).map((teacher) => (
+                         <option key={teacher.user_uuid} value={teacher.user_uuid}>
+                           {teacher.first_name} {teacher.last_name} ({teacher.rank})
+                         </option>
+                       ))}
+                     </select>
+                   </label>
                   <div className="grid grid-cols-2 gap-4">
                     <Input
                       label="Start date (optional)"
@@ -2595,12 +2740,8 @@ export default function AdminPage() {
                       onChange={(e) => setTeacherRosterForm({ ...teacherRosterForm, end_date: e.target.value })}
                     />
                   </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <Input
-                      label="Assignment role"
-                      value={teacherRosterForm.assignment_role}
-                      onChange={(e) => setTeacherRosterForm({ ...teacherRosterForm, assignment_role: e.target.value })}
-                    />
+                   <div className="grid grid-cols-2 gap-4">
+                     <p className="self-end pb-3 text-xs text-slate-500">One primary teacher is required; secondary teachers are optional.</p>
                     <Input
                       label="Priority"
                       type="number"
@@ -2612,6 +2753,87 @@ export default function AdminPage() {
                   <Button onClick={handleCreateTeacherRoster} disabled={isProcessing}>
                     Save Recurring Roster
                   </Button>
+                </CardContent>
+              </Card>
+
+              <Card className="col-span-2">
+                <CardHeader>
+                  <CardTitle>Teacher Dashboard Visibility</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <p className="text-sm text-slate-500">
+                    Keep the default broad gym view, or limit teachers to classes where they have a recurring or dated assignment.
+                  </p>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                    <Select
+                      label="Visibility policy"
+                      value={teacherDashboardVisibility}
+                      onChange={(e) => setTeacherDashboardVisibility(e.target.value as 'all_gym_teachers' | 'rostered_teachers_only')}
+                      options={[
+                        { value: 'all_gym_teachers', label: 'All active gym teachers' },
+                        { value: 'rostered_teachers_only', label: 'Rostered teachers only' },
+                      ]}
+                    />
+                    <Button onClick={saveTeacherDashboardVisibility}>Save visibility policy</Button>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card className="col-span-2">
+                <CardHeader>
+                  <CardTitle>Gym Branding</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <p className="text-sm text-slate-500">
+                    Branding applies only after the active gym is authenticated. The locked kiosk keeps the fixed CKB theme.
+                  </p>
+                  <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
+                    {([
+                      ['primary_color', 'Primary'],
+                      ['secondary_color', 'Secondary'],
+                      ['accent_color', 'Accent'],
+                      ['background_color', 'Background'],
+                      ['foreground_color', 'Foreground'],
+                    ] as const).map(([key, label]) => (
+                      <label key={key} className="text-xs font-semibold text-slate-600">
+                        {label}
+                        <input
+                          type="color"
+                          value={brandingForm[key]}
+                          onChange={(event) => setBrandingForm({ ...brandingForm, [key]: event.target.value })}
+                          className="mt-1 h-10 w-full rounded border border-slate-300 bg-transparent"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="flex items-center gap-2 text-sm text-slate-600">
+                      <input
+                        type="checkbox"
+                        checked={brandingForm.enabled}
+                        onChange={(event) => setBrandingForm({ ...brandingForm, enabled: event.target.checked })}
+                      />
+                      Enable gym branding
+                    </label>
+                    <Input
+                      label="Logo asset URL (optional)"
+                      value={brandingForm.logo_asset_url || ''}
+                      onChange={(event) => setBrandingForm({ ...brandingForm, logo_asset_url: event.target.value })}
+                    />
+                    <label className="text-xs font-semibold text-slate-600">
+                      Upload logo
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="mt-1 block w-full text-xs"
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          if (file) void uploadBrandingLogo(file);
+                        }}
+                      />
+                    </label>
+                    <Button onClick={saveBranding}>Save branding</Button>
+                  </div>
                 </CardContent>
               </Card>
 

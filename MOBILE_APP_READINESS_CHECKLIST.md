@@ -191,7 +191,11 @@ This checklist tracks low-risk preparation before the CKB Tracker mobile app is 
 - [x] Add Admin Console recurring roster management and backend/frontend roster contract coverage.
 - [x] Add a gym-scoped teacher directory endpoint based on active membership and scoped Teacher/Admin roles.
 - [x] Make the weekly schedule return the resolved effective teacher details for each dated class.
-- [ ] Deploy and verify the roster migration, consume effective teacher assignments in the Teacher Dashboard, and complete historical teacher attribution tests.
+- [x] Progress the Render Alembic database to roster migration `c4d5e6f7a8b9` and verify the new head.
+- [x] Snapshot recurring-roster teachers onto new attendance and class-instance records; cover occurrence override precedence.
+- [x] Implement occurrence primary/secondary assignment records, gym visibility settings, cross-gym teacher schedules, gym branding controls, and local authorization coverage.
+- [ ] Manually apply migration `d5e6f7a8b9c0` in the Render Shell and verify `class_instance_teachers`, `gym_settings`, and `gym_brandings`.
+- [ ] Verify effective teacher assignments in the deployed Teacher Dashboard and complete deployed historical teacher attribution tests.
 
 ## Phase 5F Implementation Checkpoint (2026-10-05)
 

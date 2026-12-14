@@ -55,6 +55,57 @@ def get_gym_class(db: Session, class_id: int, gym_id: int) -> models.ClassSchedu
     return db_class
 
 
+def find_overlapping_primary_roster(
+    db: Session,
+    gym_id: int,
+    class_id: int,
+    start_date: Optional[date],
+    end_date: Optional[date],
+    exclude_id: Optional[int] = None,
+):
+    conditions = [
+        models.ClassTeacherRoster.gym_id == gym_id,
+        models.ClassTeacherRoster.class_id == class_id,
+        models.ClassTeacherRoster.assignment_role == "primary",
+        models.ClassTeacherRoster.is_current.is_(True),
+    ]
+    if exclude_id is not None:
+        conditions.append(models.ClassTeacherRoster.id != exclude_id)
+    if start_date is not None:
+        conditions.append(
+            models.ClassTeacherRoster.end_date.is_(None) | (models.ClassTeacherRoster.end_date >= start_date)
+        )
+    if end_date is not None:
+        conditions.append(
+            models.ClassTeacherRoster.start_date.is_(None) | (models.ClassTeacherRoster.start_date <= end_date)
+        )
+    return db.query(models.ClassTeacherRoster).filter(*conditions).first()
+
+
+def has_primary_roster_cover(
+    db: Session,
+    gym_id: int,
+    class_id: int,
+    start_date: Optional[date],
+    end_date: Optional[date],
+) -> bool:
+    conditions = [
+        models.ClassTeacherRoster.gym_id == gym_id,
+        models.ClassTeacherRoster.class_id == class_id,
+        models.ClassTeacherRoster.assignment_role == "primary",
+        models.ClassTeacherRoster.is_current.is_(True),
+    ]
+    if start_date is not None:
+        conditions.append(
+            models.ClassTeacherRoster.start_date.is_(None) | (models.ClassTeacherRoster.start_date <= start_date)
+        )
+    if end_date is not None:
+        conditions.append(
+            models.ClassTeacherRoster.end_date.is_(None) | (models.ClassTeacherRoster.end_date >= end_date)
+        )
+    return db.query(models.ClassTeacherRoster).filter(*conditions).first() is not None
+
+
 def validate_teacher(db: Session, teacher_uuid: str, gym_id: int) -> models.User:
     teacher = (
         db.query(models.User).filter(models.User.user_uuid == teacher_uuid, models.User.is_current.is_(True)).first()
@@ -125,6 +176,24 @@ def create_roster(
         raise HTTPException(status_code=400, detail="End date must be on or after start date")
     get_gym_class(db, roster.class_id, int(membership.gym_id))
     validate_teacher(db, roster.teacher_uuid, int(membership.gym_id))
+    if roster.assignment_role == "primary":
+        overlapping = find_overlapping_primary_roster(
+            db,
+            int(membership.gym_id),
+            roster.class_id,
+            roster.start_date,
+            roster.end_date,
+        )
+        if overlapping:
+            raise HTTPException(status_code=409, detail="An active primary roster already covers this date range")
+    elif not has_primary_roster_cover(
+        db,
+        int(membership.gym_id),
+        roster.class_id,
+        roster.start_date,
+        roster.end_date,
+    ):
+        raise HTTPException(status_code=409, detail="Add a primary roster before adding a secondary teacher")
     existing = (
         db.query(models.ClassTeacherRoster)
         .filter(
@@ -181,6 +250,26 @@ def update_roster(
         raise HTTPException(status_code=400, detail="End date must be on or after start date")
     get_gym_class(db, db_roster.class_id, int(membership.gym_id))
     validate_teacher(db, teacher_uuid, int(membership.gym_id))
+    assignment_role = values.get("assignment_role", db_roster.assignment_role)
+    if assignment_role == "primary":
+        overlap_query = find_overlapping_primary_roster(
+            db,
+            int(membership.gym_id),
+            db_roster.class_id,
+            start_date,
+            end_date,
+            exclude_id=db_roster.id,
+        )
+        if overlap_query.first():
+            raise HTTPException(status_code=409, detail="An active primary roster already covers this date range")
+    elif not has_primary_roster_cover(
+        db,
+        int(membership.gym_id),
+        db_roster.class_id,
+        start_date,
+        end_date,
+    ):
+        raise HTTPException(status_code=409, detail="Add a primary roster before adding a secondary teacher")
     for key, value in values.items():
         setattr(db_roster, key, value)
     db.commit()
@@ -214,16 +303,64 @@ def delete_roster(
 
 
 def resolve_effective_teacher(db: Session, class_id: int, gym_id: int, class_date: date) -> Optional[str]:
+    instance = (
+        db.query(models.ClassInstance)
+        .filter(
+            models.ClassInstance.class_id == class_id,
+            models.ClassInstance.class_date == class_date,
+        )
+        .first()
+    )
+    if instance:
+        primary = (
+            db.query(models.ClassInstanceTeacher)
+            .filter(
+                models.ClassInstanceTeacher.class_instance_id == instance.id,
+                models.ClassInstanceTeacher.assignment_role == "primary",
+                models.ClassInstanceTeacher.is_current.is_(True),
+            )
+            .first()
+        )
+        if primary:
+            return primary.teacher_uuid
+        if instance.teacher_uuid:
+            return instance.teacher_uuid
+
     roster = (
         db.query(models.ClassTeacherRoster)
         .filter(
             models.ClassTeacherRoster.class_id == class_id,
             models.ClassTeacherRoster.gym_id == gym_id,
+            models.ClassTeacherRoster.assignment_role == "primary",
             models.ClassTeacherRoster.is_current.is_(True),
             (models.ClassTeacherRoster.start_date.is_(None) | (models.ClassTeacherRoster.start_date <= class_date)),
             (models.ClassTeacherRoster.end_date.is_(None) | (models.ClassTeacherRoster.end_date >= class_date)),
         )
-        .order_by(models.ClassTeacherRoster.priority.desc(), models.ClassTeacherRoster.id.asc())
+        .order_by(models.ClassTeacherRoster.id.asc())
         .first()
     )
     return roster.teacher_uuid if roster else None
+
+
+def resolve_effective_teachers(db: Session, class_id: int, gym_id: int, class_date: date) -> list[str]:
+    primary = resolve_effective_teacher(db, class_id, gym_id, class_date)
+    if not primary:
+        return []
+    instance = (
+        db.query(models.ClassInstance)
+        .filter(models.ClassInstance.class_id == class_id, models.ClassInstance.class_date == class_date)
+        .first()
+    )
+    if not instance:
+        return [primary]
+    secondary = (
+        db.query(models.ClassInstanceTeacher.teacher_uuid)
+        .filter(
+            models.ClassInstanceTeacher.class_instance_id == instance.id,
+            models.ClassInstanceTeacher.assignment_role == "secondary",
+            models.ClassInstanceTeacher.is_current.is_(True),
+        )
+        .order_by(models.ClassInstanceTeacher.priority.desc(), models.ClassInstanceTeacher.id.asc())
+        .all()
+    )
+    return [primary, *[teacher_uuid for (teacher_uuid,) in secondary]]

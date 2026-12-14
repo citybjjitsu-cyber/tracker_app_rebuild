@@ -587,6 +587,13 @@ Before importing or inviting a large member base, establish gym-scoped access co
 - Added backend roster, authorization, occurrence, and weekly-resolution tests plus frontend roster API contract tests.
 - Production migration, recurring roster conflict policy, teacher dashboard consumption of effective assignments, and full historical attribution verification remain open before Phase 6C sign-off.
 
+#### 6C Roster Migration Deployment Checkpoint (2026-11-02)
+
+- Render Alembic was progressed to roster migration `c4d5e6f7a8b9` and the database reports the new head.
+- The migration deployment is complete; deployed schedule, roster, occurrence override, and historical attribution verification remain open before Phase 6C sign-off.
+- Local regression coverage now snapshots the effective recurring-roster teacher on new attendance and class-instance records and verifies occurrence overrides take precedence.
+- Local implementation now includes primary/secondary occurrence assignments, per-gym dashboard visibility, cross-gym scheduled-class aggregation, gym branding controls, canonical photo/logo normalization, and primary-teacher feedback ownership.
+
 ### Phase 6C.6: Gym Branding and Mobile Media Reliability (Required Before Phase 6H)
 
 This phase follows the multi-gym authorization baseline because both branding and uploaded assets must be scoped to the validated active gym. It must be completed before the full mobile functionality test in Phase 6H, which already includes photo upload, camera, positioning, and deletion checks.

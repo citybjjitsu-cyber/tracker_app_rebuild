@@ -156,7 +156,19 @@ def get_teacher_user(user: models.User = Depends(get_current_user), db: Session 
         .filter(models.Role.name.in_(["Teacher", "Admin"]))
         .first()
     )
-    if not user_role:
+    scoped_role = (
+        db.query(models.GymRoleAssignment)
+        .join(models.GymMembership, models.GymMembership.id == models.GymRoleAssignment.membership_id)
+        .join(models.Role, models.Role.id == models.GymRoleAssignment.role_id)
+        .filter(
+            models.GymMembership.user_uuid == user.user_uuid,
+            models.GymMembership.status == "active",
+            models.GymRoleAssignment.status == "active",
+            models.Role.name.in_(("Teacher", "Gym Admin", "Admin")),
+        )
+        .first()
+    )
+    if not user_role and not scoped_role:
         raise HTTPException(status_code=403, detail="Teacher role required")
     return user
 

@@ -27,6 +27,40 @@ def get_active_membership(
     return resolve_active_membership(db, str(user.user_uuid), gym_id)
 
 
+def sync_teacher_assignments(
+    db: Session,
+    instance: models.ClassInstance,
+    assignments: list[schemas.ClassInstanceTeacherAssignment],
+    gym_id: int,
+    actor_uuid: str,
+) -> None:
+    if len({assignment.teacher_uuid for assignment in assignments}) != len(assignments):
+        raise HTTPException(status_code=400, detail="A teacher cannot be assigned more than once")
+    primaries = [assignment for assignment in assignments if assignment.assignment_role == "primary"]
+    if assignments and not primaries:
+        raise HTTPException(status_code=400, detail="A class occurrence requires one primary teacher")
+    if len(primaries) > 1:
+        raise HTTPException(status_code=400, detail="A class occurrence can have only one primary teacher")
+    for assignment in assignments:
+        validate_teacher(db, assignment.teacher_uuid, gym_id)
+
+    for existing in instance.teacher_assignments:
+        existing.is_current = False
+    for assignment in assignments:
+        db.add(
+            models.ClassInstanceTeacher(
+                class_instance=instance,
+                teacher_uuid=assignment.teacher_uuid,
+                assignment_role=assignment.assignment_role,
+                priority=assignment.priority,
+                is_current=True,
+                created_by=actor_uuid,
+            )
+        )
+    if primaries:
+        instance.teacher_uuid = primaries[0].teacher_uuid
+
+
 @router.get("/", response_model=List[schemas.ClassInstanceResponse])
 @limiter.limit(READ_LIMIT)
 def list_class_instances(
@@ -74,12 +108,45 @@ def create_class_instance(
     if existing:
         if instance.teacher_uuid and existing.teacher_uuid != instance.teacher_uuid:
             existing.teacher_uuid = instance.teacher_uuid
-            db.commit()
-            db.refresh(existing)
+        assignments = instance.teacher_assignments
+        if not assignments and instance.teacher_uuid:
+            assignments = [
+                schemas.ClassInstanceTeacherAssignment(
+                    teacher_uuid=instance.teacher_uuid,
+                    assignment_role="primary",
+                )
+            ]
+        if assignments:
+            sync_teacher_assignments(
+                db,
+                existing,
+                assignments,
+                int(membership.gym_id),
+                str(user.user_uuid),
+            )
+        db.commit()
+        db.refresh(existing)
         return existing
 
-    db_instance = models.ClassInstance(**instance.model_dump())
+    db_instance = models.ClassInstance(**instance.model_dump(exclude={"teacher_assignments"}))
     db.add(db_instance)
+    db.flush()
+    assignments = instance.teacher_assignments
+    if not assignments and instance.teacher_uuid:
+        assignments = [
+            schemas.ClassInstanceTeacherAssignment(
+                teacher_uuid=instance.teacher_uuid,
+                assignment_role="primary",
+            )
+        ]
+    if assignments:
+        sync_teacher_assignments(
+            db,
+            db_instance,
+            assignments,
+            int(membership.gym_id),
+            str(user.user_uuid),
+        )
     db.commit()
     db.refresh(db_instance)
     return db_instance
@@ -129,8 +196,31 @@ def update_class_instance(
     if instance.teacher_uuid:
         validate_teacher(db, instance.teacher_uuid, int(membership.gym_id))
 
-    for key, value in instance.model_dump().items():
+    values = instance.model_dump(exclude={"teacher_assignments"}, exclude_unset=True)
+    for key, value in values.items():
         setattr(db_instance, key, value)
+
+    if instance.teacher_assignments is not None:
+        sync_teacher_assignments(
+            db,
+            db_instance,
+            instance.teacher_assignments,
+            int(membership.gym_id),
+            str(user.user_uuid),
+        )
+    elif instance.teacher_uuid:
+        sync_teacher_assignments(
+            db,
+            db_instance,
+            [
+                schemas.ClassInstanceTeacherAssignment(
+                    teacher_uuid=instance.teacher_uuid,
+                    assignment_role="primary",
+                )
+            ],
+            int(membership.gym_id),
+            str(user.user_uuid),
+        )
 
     db.commit()
     db.refresh(db_instance)

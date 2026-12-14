@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/Input';
 import { Avatar } from '@/components/ui/Avatar';
 import { ProfileHeader } from '@/components/ProfileHeader';
 import { useAuth } from '@/hooks/useAuth';
-import { classesApi, attendanceApi, feedbackApi, usersApi, commentsApi } from '@/lib/api';
+import { classesApi, attendanceApi, feedbackApi, usersApi, commentsApi, setActiveGymId } from '@/lib/api';
 import { formatDate, formatTimeInTimezone, cn, getTodayDateString } from '@/lib/utils';
 import { GraduationCap, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { WeeklyScheduleClass, Attendance, User, ClassFeedback, Comment } from '@/types';
@@ -51,6 +51,7 @@ export default function TeacherPage() {
   const [showCreateComment, setShowCreateComment] = useState(false);
   const [weekOffset, setWeekOffset] = useState(0);
   const [manualStudentUuid, setManualStudentUuid] = useState('');
+  const [scheduleScope, setScheduleScope] = useState<'active' | 'my-gyms'>('active');
 
   const weekDates = getSlidingWindowDates(weekOffset);
 
@@ -61,12 +62,12 @@ export default function TeacherPage() {
   }, [isTeacher, isAdmin]);
 
   useEffect(() => {
-    if (weekOffset !== 0 && (isTeacher || isAdmin)) {
+    if (isTeacher || isAdmin) {
       loadSchedule(weekOffset);
     }
     // loadSchedule is a local loader whose inputs are represented by this effect's dependencies.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [weekOffset, isTeacher, isAdmin]);
+  }, [weekOffset, isTeacher, isAdmin, scheduleScope]);
 
   useEffect(() => {
     if (selectedClass && selectedDate) {
@@ -123,7 +124,7 @@ export default function TeacherPage() {
     }
   }
 
-  async function loadRollingSchedule(offset: number) {
+  async function loadRollingSchedule(offset: number): Promise<WeeklyScheduleClass[]> {
     const windowDates = getSlidingWindowDates(offset);
     const startDate = windowDates[0];
     const endDate = windowDates[windowDates.length - 1];
@@ -131,6 +132,17 @@ export default function TeacherPage() {
     const endWeekStart = getWeekStart(endDate);
     if (toDateString(endWeekStart) !== toDateString(weekStarts[0])) {
       weekStarts.push(endWeekStart);
+    }
+
+    if (scheduleScope === 'my-gyms') {
+      const schedules = await Promise.all(
+        weekStarts.map((weekStart) => classesApi.mySchedule(toDateString(weekStart)))
+      );
+      const startDateString = toDateString(startDate);
+      const endDateString = toDateString(endDate);
+      return schedules
+        .flatMap(schedule => schedule.classes)
+        .filter(cls => cls.scheduled_date >= startDateString && cls.scheduled_date <= endDateString);
     }
 
     const schedules = await Promise.all(
@@ -142,6 +154,12 @@ export default function TeacherPage() {
       .flatMap(schedule => schedule.days.flatMap(day => day.classes))
       .filter(cls => cls.scheduled_date >= startDateString && cls.scheduled_date <= endDateString);
   }
+
+  const changeScheduleScope = (scope: 'active' | 'my-gyms') => {
+    setScheduleScope(scope);
+    setSelectedClass('');
+    setSelectedStudents([]);
+  };
 
   async function loadSchedule(offset: number, targetDate = selectedDate) {
     setIsScheduleLoading(true);
@@ -322,6 +340,7 @@ export default function TeacherPage() {
     const dayClasses = classes.filter(c => c.scheduled_date === dateStr);
     if (dayClasses.length > 0) {
       setSelectedClass(dayClasses[0].id);
+      if (dayClasses[0].gym_id) setActiveGymId(dayClasses[0].gym_id);
     } else {
       setSelectedClass('');
     }
@@ -331,6 +350,8 @@ export default function TeacherPage() {
     setSelectedStudents([]);
     setSelectedDate(dateStr);
     setSelectedClass(classId);
+    const selected = classes.find((cls) => cls.id === classId);
+    if (selected?.gym_id) setActiveGymId(selected.gym_id);
   };
 
   const changeWeek = (delta: number) => {
@@ -428,7 +449,25 @@ export default function TeacherPage() {
         {activeTab === 'attendance' && (
           <div className="glass-panel rounded-xl p-4 sm:p-6">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
-              <h2 className="text-lg font-headline font-bold text-on-surface">Class Schedule</h2>
+              <div>
+                <h2 className="text-lg font-headline font-bold text-on-surface">Class Schedule</h2>
+                <div className="mt-2 flex gap-2">
+                  <Button
+                    variant={scheduleScope === 'active' ? 'primary' : 'outline'}
+                    size="sm"
+                    onClick={() => changeScheduleScope('active')}
+                  >
+                    Active Gym
+                  </Button>
+                  <Button
+                    variant={scheduleScope === 'my-gyms' ? 'primary' : 'outline'}
+                    size="sm"
+                    onClick={() => changeScheduleScope('my-gyms')}
+                  >
+                    All My Gyms
+                  </Button>
+                </div>
+              </div>
               <div className="flex gap-4 items-center justify-between sm:justify-end">
                 <label className="flex items-center gap-2 text-sm text-on-surface-variant cursor-pointer select-none">
                   <input
@@ -532,6 +571,7 @@ export default function TeacherPage() {
               <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {selectedDayClasses.map((cls) => {
                   const isSelectedClass = selectedClass === cls.id;
+                  const gymName = (cls as WeeklyScheduleClass & { gym_name?: string }).gym_name;
                   return (
                     <button
                       key={cls.id}
@@ -553,11 +593,16 @@ export default function TeacherPage() {
                       <span className="mt-1 block font-headline font-bold text-sm break-words text-on-surface">
                         {cls.class_name}
                       </span>
-                      {cls.effective_teacher && (
+                       {cls.effective_teacher && (
                         <span className="mt-1 block text-xs text-on-surface-variant">
                           Teacher: {cls.effective_teacher.first_name} {cls.effective_teacher.last_name}
                         </span>
-                      )}
+                       )}
+                       {gymName && (
+                         <span className="mt-1 block text-xs font-semibold text-primary-container">
+                           {gymName}
+                         </span>
+                       )}
                     </button>
                   );
                 })}

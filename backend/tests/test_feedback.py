@@ -135,7 +135,7 @@ def test_get_teacher_feedback_applies_date_class_and_rating_filters(client, db_s
     today_instance = models.ClassInstance(
         class_id=1,
         class_date=date.today(),
-        teacher_uuid="different-teacher",
+        teacher_uuid=STAFF_UUID,
     )
     old_instance = models.ClassInstance(
         class_id=1,

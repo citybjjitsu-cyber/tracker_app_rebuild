@@ -113,6 +113,14 @@ See `MOBILE_APP_PLAN.md`, `MOBILE_APP_READINESS_CHECKLIST.md`, and `deployment_p
 - Resolved deployment 500s caused by the frontend/backend schema mismatch; Portal, Check In, attendance history, Teacher Dashboard, and kiosk flows are operational again.
 - Phase 6C authorization baseline is deployed; recurring teacher rosters, occurrence-level assignments, and roster dashboard work remain open.
 
+## RECENT UPDATES (November 2, 2026) - Phase 6C Roster Migration Deployed
+
+- Render Alembic was progressed to migration `c4d5e6f7a8b9`, and the database reports that revision as the current head.
+- The recurring roster schema deployment is complete.
+- Added attendance attribution coverage and snapshotting so recurring-roster teachers are retained on new attendance/class-instance records, while dated occurrence overrides remain authoritative.
+- Added primary/secondary occurrence assignments, per-gym teacher visibility controls, cross-gym scheduled-class aggregation, gym branding controls, canonical photo/logo normalization, and primary-teacher feedback authorization.
+- Remaining Phase 6C verification covers deployed effective-teacher schedule behavior, deployed roster/occurrence behavior, and physical historical attendance/feedback attribution.
+
 ## Project Overview
 Martial Arts Attendance Tracking System - A full-stack application for managing student attendance, class scheduling, curriculum/lesson management, teacher assignments, and providing analytics dashboards for students, teachers, and administrators.
 

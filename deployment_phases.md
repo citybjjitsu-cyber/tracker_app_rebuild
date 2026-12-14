@@ -65,6 +65,87 @@ The workflow uses Python 3.12 and Node 22. The frontend package supports Node 20
 
 The workflow expects secret names such as `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `RENDER_DEPLOY_HOOK_DEV`, and, when a production service exists, `RENDER_DEPLOY_HOOK_PROD`. Values must only be stored in GitHub Actions secrets/environments.
 
+### Manual Render Database Migration (Phase 6C)
+
+GitHub Actions deploys the application services, but the Phase 6C database migration must be run manually in the Render Shell before the application is restarted against the new code. The current live service is `ckb-tracker-api-dev`; use that service unless the deployment target has been explicitly changed.
+
+#### Before opening the Render Shell
+
+1. Confirm the branch/commit containing migration `d5e6f7a8b9c0` has passed the GitHub test workflow.
+2. In Render, create or confirm a PostgreSQL backup for `ckb-tracker-db-dev`. Do not use the Admin UI database reset action.
+3. Record the current Render service deploy/version and the current Alembic revision from the shell.
+4. Schedule the migration during a low-traffic window. The migration is additive, but application requests should not be tested while the schema is changing.
+
+#### Run the migration
+
+Open **Render → `ckb-tracker-api-dev` → Shell** and run:
+
+```bash
+cd /opt/render/project/src/backend
+pwd
+uv run alembic current
+uv run alembic heads
+uv run alembic upgrade head
+uv run alembic current
+```
+
+The final revision must be:
+
+```text
+d5e6f7a8b9c0 (head)
+```
+
+The Render service supplies `DATABASE_URL`; do not paste, print, or record that value. Do not run `alembic downgrade`, `drop_all`, or any database reset command against the live database.
+
+#### Verify the new schema
+
+Still in the Render Shell, run this read-only verification. It checks the migration revision and the Phase 6C tables without exposing row data:
+
+```bash
+uv run python - <<'PY'
+import os
+
+from sqlalchemy import create_engine, text
+
+engine = create_engine(os.environ["DATABASE_URL"])
+with engine.connect() as connection:
+    revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+    tables = connection.execute(
+        text(
+            """
+            SELECT table_name
+            FROM information_schema.tables
+            WHERE table_schema = 'public'
+              AND table_name IN (
+                'class_instance_teachers',
+                'gym_settings',
+                'gym_brandings'
+              )
+            ORDER BY table_name
+            """
+        )
+    ).scalars().all()
+
+print(f"Alembic revision: {revision}")
+print(f"Phase 6C tables: {', '.join(tables)}")
+assert revision == "d5e6f7a8b9c0"
+assert tables == ["class_instance_teachers", "gym_brandings", "gym_settings"]
+PY
+```
+
+If any command fails, stop and preserve the error output for the next session. Do not repeatedly rerun a partially completed migration and do not manually edit `alembic_version`.
+
+#### Restart and smoke-test
+
+After the schema verification succeeds:
+
+1. Trigger or allow the Render service restart using the new application commit. The start command may run `uv run alembic upgrade head` again; it should report no pending migrations.
+2. Confirm `/health` returns successfully.
+3. Verify login, active-gym selection, Admin recurring roster management, primary/secondary occurrence assignment, Teacher Dashboard schedule visibility, feedback ownership, branding, and photo/logo upload.
+4. Record the Render deploy ID, commit SHA, migration revision, and pass/fail route results in the readiness checklist. Never record credentials, cookies, tokens, PINs, or student data.
+
+The migration is not considered deployed until both the Render revision check and the application smoke tests pass.
+
 ## Database Bootstrap
 
 Render startup applies Alembic migrations. Application startup safely initializes rank tiers and backfills missing rank-tier links; it does not seed the full demo dataset.
@@ -83,9 +164,10 @@ The command creates the application roles, the initial admin, and the kiosk serv
 2. Wait for the test workflow to complete.
 3. Review the changed frontend routes, backend endpoints, migrations, and security configuration.
 4. Merge only after the change is approved.
-5. Manually dispatch the deployment workflow and select the intended environment.
-6. Verify `/health`, login/logout, kiosk unlock/lock, student check-in, teacher attendance, and admin access.
-7. Record the commit and deployment versions.
+5. Manually migrate the Render database using the Phase 6C procedure above.
+6. Manually dispatch the deployment workflow and select the intended environment.
+7. Verify `/health`, login/logout, kiosk unlock/lock, student check-in, teacher attendance, and admin access.
+8. Record the commit, Render deploy, Vercel deploy, and migration versions.
 
 For timezone changes, verify a check-in near local midnight, a displayed attendance timestamp, and a daylight-saving transition date. Confirm that `SITE_TIMEZONE` and `NEXT_PUBLIC_SITE_TIMEZONE` are either aligned or intentionally left unset for browser fallback.
 

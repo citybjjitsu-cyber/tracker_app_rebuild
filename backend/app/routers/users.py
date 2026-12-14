@@ -644,7 +644,8 @@ async def upload_photo(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    # Read file content for validation
+    # Read and normalize the image before storage so uploads have a stable
+    # format and generated filenames never inherit unsafe user input.
     contents = await file.read()
     if len(contents) > MAX_PHOTO_SIZE:
         raise HTTPException(
@@ -663,14 +664,34 @@ async def upload_photo(
             detail=f"Invalid file type. Allowed: {', '.join(sorted(ALLOWED_IMAGE_EXTENSIONS))}",
         )
 
-    # Validate file content is a real image
+    # Validate and decode file content, then store a canonical JPEG.
     try:
         import io as io_module
 
         img = Image.open(io_module.BytesIO(contents))
-        img.verify()
+        img.load()
+        if img.mode not in ("RGB", "RGBA"):
+            img = img.convert("RGBA")
+        if img.mode == "RGBA":
+            background = Image.new("RGB", img.size, "white")
+            background.paste(img, mask=img.getchannel("A"))
+            img = background
+        else:
+            img = img.convert("RGB")
+        normalized = io_module.BytesIO()
+        img.save(normalized, format="JPEG", quality=90, optimize=True)
+        contents = normalized.getvalue()
     except Exception:
-        raise HTTPException(status_code=400, detail="File is not a valid image")
+        raise HTTPException(
+            status_code=400,
+            detail="File is not a supported image. Upload a JPEG, PNG, WebP, or a browser-converted HEIC image.",
+        )
+
+    if len(contents) > MAX_PHOTO_SIZE:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Photo too large after normalization. Maximum size is {MAX_PHOTO_SIZE // (1024 * 1024)} MB.",
+        )
 
     # Create uploads directory
     from app.auth.config import UPLOADS_DIR
@@ -679,7 +700,7 @@ async def upload_photo(
     os.makedirs(uploads_dir, exist_ok=True)
 
     # Generate unique filename (sanitized extension)
-    filename = f"{user_uuid}-{uuid.uuid4().hex}{ext}"
+    filename = f"{user_uuid}-{uuid.uuid4().hex}.jpg"
     file_path = os.path.join(uploads_dir, filename)
 
     old_url = user.profile_image_url
@@ -705,6 +726,15 @@ async def upload_photo(
 
     if old_path and old_path != file_path and os.path.exists(old_path):
         os.remove(old_path)
+
+    create_audit_log(
+        db,
+        action="profile_photo_replaced",
+        resource_type="user",
+        actor_uuid=str(admin.user_uuid),
+        resource_uuid=user_uuid,
+        detail=f"gym_id={membership.gym_id}",
+    )
 
     return {
         "message": "Photo updated",
@@ -742,6 +772,14 @@ def delete_photo(
     user.image_offset_x = 0.0
     user.image_offset_y = 0.0
     db.commit()
+    create_audit_log(
+        db,
+        action="profile_photo_deleted",
+        resource_type="user",
+        actor_uuid=str(admin.user_uuid),
+        resource_uuid=user_uuid,
+        detail=f"gym_id={membership.gym_id}",
+    )
     return {"message": "Photo deleted"}
 
 

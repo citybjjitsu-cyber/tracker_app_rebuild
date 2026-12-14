@@ -100,6 +100,7 @@ export interface WeeklyScheduleClass extends ClassSchedule {
   scheduled_date: string;
   effective_teacher_uuid?: string;
   effective_teacher?: User;
+  secondary_teachers?: User[];
 }
 
 export interface WeeklyScheduleDay {
@@ -125,6 +126,13 @@ export interface ClassInstance {
   class_schedule?: ClassSchedule;
   teacher?: User;
   lesson?: Lesson;
+  teacher_assignments?: ClassInstanceTeacherAssignment[];
+}
+
+export interface ClassInstanceTeacherAssignment {
+  teacher_uuid: string;
+  assignment_role: 'primary' | 'secondary';
+  priority: number;
 }
 
 export interface ClassTeacherRoster {
@@ -134,13 +142,38 @@ export interface ClassTeacherRoster {
   teacher_uuid: string;
   start_date?: string;
   end_date?: string;
-  assignment_role: string;
+  assignment_role: 'primary' | 'secondary';
   priority: number;
   is_current: boolean;
   created_by?: string;
   created_at: string;
   updated_at: string;
   teacher?: User;
+}
+
+export interface TeacherScheduleClass extends WeeklyScheduleClass {
+  gym_id: number;
+  gym_name: string;
+}
+
+export interface TeacherSchedule {
+  classes: TeacherScheduleClass[];
+}
+
+export interface GymSetting {
+  gym_id: number;
+  teacher_dashboard_visibility: 'all_gym_teachers' | 'rostered_teachers_only';
+}
+
+export interface GymBranding {
+  gym_id: number;
+  primary_color: string;
+  secondary_color: string;
+  accent_color: string;
+  background_color: string;
+  foreground_color: string;
+  logo_asset_url?: string;
+  enabled: boolean;
 }
 
 export interface GymLocation {

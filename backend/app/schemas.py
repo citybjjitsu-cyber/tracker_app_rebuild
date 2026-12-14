@@ -1,7 +1,7 @@
 import re
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, HttpUrl, field_validator
 from datetime import date, datetime
-from typing import Optional, List
+from typing import Optional, List, Literal
 
 PIN_REGEX = r"^\d{4,8}$"
 
@@ -286,6 +286,7 @@ class WeeklyScheduleClassResponse(ClassScheduleResponse):
     scheduled_date: date
     effective_teacher_uuid: Optional[str] = None
     effective_teacher: Optional[UserResponse] = None
+    secondary_teachers: List[UserResponse] = Field(default_factory=list)
 
 
 class WeeklyScheduleDayResponse(BaseModel):
@@ -298,6 +299,44 @@ class WeeklyScheduleResponse(BaseModel):
     week_start: date
     week_end: date
     days: List[WeeklyScheduleDayResponse]
+
+
+class TeacherScheduleClassResponse(WeeklyScheduleClassResponse):
+    gym_name: str
+
+
+class TeacherScheduleResponse(BaseModel):
+    classes: List[TeacherScheduleClassResponse] = Field(default_factory=list)
+
+
+class GymSettingResponse(BaseModel):
+    gym_id: int
+    teacher_dashboard_visibility: Literal["all_gym_teachers", "rostered_teachers_only"]
+
+
+class GymSettingUpdate(BaseModel):
+    teacher_dashboard_visibility: Literal["all_gym_teachers", "rostered_teachers_only"]
+
+
+class GymBrandingResponse(BaseModel):
+    gym_id: int
+    primary_color: str
+    secondary_color: str
+    accent_color: str
+    background_color: str
+    foreground_color: str
+    logo_asset_url: Optional[str] = None
+    enabled: bool
+
+
+class GymBrandingUpdate(BaseModel):
+    primary_color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+    secondary_color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+    accent_color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+    background_color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+    foreground_color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+    logo_asset_url: Optional[str] = Field(default=None, max_length=500)
+    enabled: bool = True
 
 
 class TermBase(BaseModel):
@@ -382,12 +421,20 @@ class ClassInstanceBase(BaseModel):
     lesson_id: Optional[int] = None
 
 
+class ClassInstanceTeacherAssignment(BaseModel):
+    teacher_uuid: str = Field(min_length=1, max_length=64)
+    assignment_role: Literal["primary", "secondary"] = "primary"
+    priority: int = Field(default=0, ge=0, le=100)
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class ClassInstanceCreate(ClassInstanceBase):
-    pass
+    teacher_assignments: List[ClassInstanceTeacherAssignment] = Field(default_factory=list)
 
 
 class ClassInstanceUpdate(ClassInstanceBase):
-    pass
+    teacher_assignments: Optional[List[ClassInstanceTeacherAssignment]] = None
 
 
 class ClassInstanceResponse(ClassInstanceBase):
@@ -396,6 +443,7 @@ class ClassInstanceResponse(ClassInstanceBase):
     lesson: Optional[LessonResponse] = None
     created_at: datetime
     updated_at: datetime
+    teacher_assignments: List[ClassInstanceTeacherAssignment] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -405,7 +453,7 @@ class ClassTeacherRosterBase(BaseModel):
     teacher_uuid: str = Field(min_length=1, max_length=64)
     start_date: Optional[date] = None
     end_date: Optional[date] = None
-    assignment_role: str = Field(default="primary", min_length=1, max_length=30)
+    assignment_role: Literal["primary", "secondary"] = "primary"
     priority: int = Field(default=0, ge=0, le=100)
 
 
@@ -417,7 +465,7 @@ class ClassTeacherRosterUpdate(BaseModel):
     teacher_uuid: Optional[str] = Field(default=None, min_length=1, max_length=64)
     start_date: Optional[date] = None
     end_date: Optional[date] = None
-    assignment_role: Optional[str] = Field(default=None, min_length=1, max_length=30)
+    assignment_role: Optional[Literal["primary", "secondary"]] = None
     priority: Optional[int] = Field(default=None, ge=0, le=100)
     is_current: Optional[bool] = None
 
@@ -525,6 +573,7 @@ class FeedbackResponse(FeedbackBase):
     id: int
     user_uuid: str
     class_instance_id: int
+    primary_teacher_uuid: Optional[str] = None
     created_at: datetime
     updated_at: datetime
     user: Optional["UserResponse"] = None
@@ -536,6 +585,7 @@ class FeedbackResponse(FeedbackBase):
 class TeacherFeedbackResponse(FeedbackBase):
     id: int
     class_instance_id: int
+    primary_teacher_uuid: Optional[str] = None
     created_at: datetime
     updated_at: datetime
     class_instance: Optional["ClassInstanceResponse"] = None

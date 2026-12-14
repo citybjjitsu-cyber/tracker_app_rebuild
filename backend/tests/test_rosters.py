@@ -3,14 +3,13 @@ from datetime import date
 from app import models
 
 
-def _add_teacher(db_session):
-    teacher_uuid = "teacher-uuid-0000-0000-000000000004"
+def _add_teacher(db_session, teacher_uuid="teacher-uuid-0000-0000-000000000004", first_name="Roster"):
     db_session.add(
         models.User(
             user_uuid=teacher_uuid,
-            first_name="Roster",
+            first_name=first_name,
             last_name="Teacher",
-            email="teacher@test.com",
+            email=f"{teacher_uuid}@test.com",
             rank="Black",
             is_current=True,
         )
@@ -103,6 +102,71 @@ def test_weekly_schedule_resolves_roster_teacher(client, headers, db_session):
     monday_class = response.json()["days"][0]["classes"][0]
     assert monday_class["effective_teacher_uuid"] == teacher_uuid
     assert monday_class["effective_teacher"]["first_name"] == "Roster"
+
+
+def test_attendance_snapshots_recurring_roster_teacher(client, headers, db_session):
+    teacher_uuid = _add_teacher(db_session)
+    db_session.add(
+        models.ClassTeacherRoster(
+            gym_id=1,
+            class_id=1,
+            teacher_uuid=teacher_uuid,
+            start_date=date(2020, 1, 1),
+            is_current=True,
+        )
+    )
+    db_session.commit()
+
+    response = client.post(
+        "/attendance/bulk-check-in",
+        json={"user_uuid": "student-uuid-0000-0000-000000000002", "classes": [{"class_id": 1}]},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    attendance_id = response.json()["created"][0]["id"]
+    attendance = db_session.query(models.Attendance).filter(models.Attendance.id == attendance_id).one()
+    assert attendance.teacher_uuid == teacher_uuid
+    assert attendance.class_instance.teacher_uuid == teacher_uuid
+
+
+def test_occurrence_teacher_override_wins_over_recurring_roster(client, headers, db_session):
+    recurring_uuid = _add_teacher(db_session)
+    override_uuid = _add_teacher(
+        db_session,
+        teacher_uuid="teacher-uuid-0000-0000-000000000005",
+        first_name="Override",
+    )
+    db_session.add(
+        models.ClassTeacherRoster(
+            gym_id=1,
+            class_id=1,
+            teacher_uuid=recurring_uuid,
+            start_date=date(2020, 1, 1),
+            is_current=True,
+        )
+    )
+    db_session.commit()
+
+    occurrence_date = date(2026, 1, 5)
+    db_session.add(
+        models.ClassInstance(
+            class_id=1,
+            class_date=occurrence_date,
+            teacher_uuid=override_uuid,
+        )
+    )
+    db_session.commit()
+
+    response = client.get(
+        "/classes/weekly",
+        headers=headers,
+        params={"week_start": occurrence_date.isoformat()},
+    )
+
+    assert response.status_code == 200
+    monday_class = response.json()["days"][0]["classes"][0]
+    assert monday_class["effective_teacher_uuid"] == override_uuid
 
 
 def test_roster_remove_is_scoped_to_active_gym(client, headers, db_session):
