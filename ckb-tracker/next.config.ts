@@ -36,6 +36,7 @@ const nextConfig: NextConfig = {
       'database',
       'feedback',
       'gym-locations',
+      'gym-settings',
       'lessons',
       'news',
       'points-adjustments',
@@ -86,6 +87,14 @@ const nextConfig: NextConfig = {
       {
         source: '/admin/invites/:path*',
         destination: `${apiUrl}/admin/invites/:path*`,
+      },
+      {
+        source: '/admin/membership-requests',
+        destination: `${apiUrl}/admin/membership-requests`,
+      },
+      {
+        source: '/admin/membership-requests/:path*',
+        destination: `${apiUrl}/admin/membership-requests/:path*`,
       },
       {
         source: '/admin/test-email',
