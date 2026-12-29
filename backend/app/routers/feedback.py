@@ -7,7 +7,8 @@ from typing import List, Optional
 from app.auth.limiter import limiter, WRITE_LIMIT, READ_LIMIT, DASHBOARD_LIMIT
 from app.routers.auth import get_current_user, get_teacher_user
 from app.services.attendance import ensure_class_instance
-from app.services.authorization import has_platform_role, resolve_active_membership
+from app.services.authorization import has_gym_role, has_platform_role, resolve_active_membership
+from app.routers.rosters import resolve_effective_teacher
 
 router = APIRouter()
 
@@ -80,10 +81,18 @@ def submit_feedback(
         raise HTTPException(status_code=409, detail="Feedback already submitted")
 
     attendance.class_instance_id = class_instance.id
+    primary_teacher_uuid = attendance.teacher_uuid or class_instance.teacher_uuid
+    if not primary_teacher_uuid:
+        primary_teacher_uuid = resolve_effective_teacher(
+            db, attendance.class_id, int(membership.gym_id), attendance.attendance_date
+        )
+    if primary_teacher_uuid and not class_instance.teacher_uuid:
+        class_instance.teacher_uuid = primary_teacher_uuid
     db_feedback = models.ClassFeedback(
         user_uuid=attendance.user_uuid,
         attendance_id=attendance.id,
         class_instance_id=class_instance.id,
+        primary_teacher_uuid=primary_teacher_uuid,
         rating=_canonical_rating(feedback.rating),
         comment=feedback.comment,
     )
@@ -128,12 +137,22 @@ def get_teacher_feedback(
     user: models.User = Depends(get_teacher_user),
     membership: models.GymMembership = Depends(get_teacher_gym_membership),
 ):
+    if str(user.user_uuid) != teacher_uuid and not has_platform_role(db, str(user.user_uuid)):
+        if not has_gym_role(db, int(membership.id), ("Gym Admin", "Admin")):
+            raise HTTPException(status_code=403, detail="Teacher feedback access denied")
     query = (
         db.query(models.ClassFeedback)
         .options(joinedload(models.ClassFeedback.class_instance))
         .join(models.ClassInstance)
         .join(models.ClassSchedule, models.ClassSchedule.id == models.ClassInstance.class_id)
         .filter(models.ClassSchedule.gym_id == membership.gym_id)
+        .filter(
+            (models.ClassFeedback.primary_teacher_uuid == teacher_uuid)
+            | (
+                models.ClassFeedback.primary_teacher_uuid.is_(None)
+                & (models.ClassInstance.teacher_uuid == teacher_uuid)
+            )
+        )
     )
     if start_date:
         query = query.filter(models.ClassInstance.class_date >= start_date)

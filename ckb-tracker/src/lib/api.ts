@@ -23,7 +23,11 @@ import type {
   PointsAdjustment,
   UserProgress,
   InviteRecord,
+  MembershipRequest,
   WeeklySchedule,
+  TeacherSchedule,
+  GymSetting,
+  GymBranding,
 } from '@/types';
 import { API_BASE_URL, apiUrl } from '@/lib/apiBase';
 import {
@@ -371,6 +375,12 @@ export const classesApi = {
     });
     return response.data;
   },
+  mySchedule: async (weekStart?: string) => {
+    const response = await api.get<TeacherSchedule>('/classes/my-schedule', {
+      params: weekStart ? { week_start: weekStart } : undefined,
+    });
+    return response.data;
+  },
   get: async (id: number) => {
     const response = await api.get<ClassSchedule>(`/classes/${id}`);
     return response.data;
@@ -700,6 +710,33 @@ export const teacherRostersApi = {
   },
 };
 
+export const gymSettingsApi = {
+  getTeacherDashboardVisibility: async () => {
+    const response = await api.get<GymSetting>('/gym-settings/teacher-dashboard-visibility');
+    return response.data;
+  },
+  updateTeacherDashboardVisibility: async (teacher_dashboard_visibility: GymSetting['teacher_dashboard_visibility']) => {
+    const response = await api.put<GymSetting>('/gym-settings/teacher-dashboard-visibility', {
+      teacher_dashboard_visibility,
+    });
+    return response.data;
+  },
+  getBranding: async () => {
+    const response = await api.get<GymBranding>('/gym-settings/branding/active');
+    return response.data;
+  },
+  updateBranding: async (branding: Omit<GymBranding, 'gym_id'>) => {
+    const response = await api.put<GymBranding>('/gym-settings/branding/active', branding);
+    return response.data;
+  },
+  uploadBrandingLogo: async (file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const response = await api.post<GymBranding>('/gym-settings/branding/active/logo', formData);
+    return response.data;
+  },
+};
+
 export interface KioskGymMembership {
   id: number;
   user_uuid: string;
@@ -831,6 +868,32 @@ export const inviteApi = {
   },
   testEmail: async (email: string) => {
     const response = await api.post('/admin/test-email', { email });
+    return response.data;
+  },
+};
+
+export const publicSignupApi = {
+  submit: async (data: {
+    gym_id: number;
+    first_name: string;
+    last_name: string;
+    email: string;
+    password: string;
+    pin: string;
+    website?: string;
+  }) => {
+    const response = await api.post<{ message: string }>('/auth/public-signup', data);
+    return response.data;
+  },
+};
+
+export const membershipRequestsApi = {
+  list: async () => {
+    const response = await api.get<MembershipRequest[]>('/admin/membership-requests');
+    return response.data;
+  },
+  decide: async (id: number, decision: 'approve' | 'reject', reason?: string) => {
+    const response = await api.patch<MembershipRequest>(`/admin/membership-requests/${id}`, { decision, reason });
     return response.data;
   },
 };

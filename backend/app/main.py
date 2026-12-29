@@ -33,6 +33,7 @@ from app.routers import (
     lessons,
     auth,
     feedback,
+    gym_settings,
     kiosk,
     database,
     dashboard,
@@ -258,6 +259,7 @@ app.include_router(curricula.router, prefix="/curricula", tags=["Curricula"])
 app.include_router(lessons.router, prefix="/lessons", tags=["Lessons"])
 app.include_router(auth.router, prefix="/auth", tags=["Auth"])
 app.include_router(feedback.router, prefix="/feedback", tags=["Feedback"])
+app.include_router(gym_settings.router, prefix="/gym-settings", tags=["Gym Settings"])
 app.include_router(kiosk.router, prefix="/kiosk", tags=["Kiosk"])
 app.include_router(database.router, prefix="/database", tags=["Database"])
 app.include_router(dashboard.router, prefix="/dashboard", tags=["Dashboard"])

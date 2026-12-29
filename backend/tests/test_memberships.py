@@ -92,3 +92,43 @@ def test_platform_admin_can_assign_and_revoke_gym_role(client, headers, db_sessi
     )
     assert revoked.status_code == 200
     assert revoked.json()["status"] == "revoked"
+
+
+def test_public_signup_waits_for_admin_approval(client, headers, db_session):
+    submitted = client.post(
+        "/auth/public-signup",
+        json={
+            "gym_id": 1,
+            "first_name": "New",
+            "last_name": "Student",
+            "email": "new.student@example.com",
+            "password": "StrongPass1!",
+            "pin": "2468",
+        },
+    )
+    assert submitted.status_code == 200
+
+    requests = client.get("/admin/membership-requests", headers=headers)
+    assert requests.status_code == 200
+    request = next(item for item in requests.json() if item["email"] == "new.student@example.com")
+
+    approved = client.patch(
+        f"/admin/membership-requests/{request['id']}",
+        json={"decision": "approve"},
+        headers=headers,
+    )
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "active"
+
+    duplicate = client.post(
+        "/auth/public-signup",
+        json={
+            "gym_id": 1,
+            "first_name": "New",
+            "last_name": "Student",
+            "email": "new.student@example.com",
+            "password": "StrongPass1!",
+            "pin": "2468",
+        },
+    )
+    assert duplicate.status_code == 409

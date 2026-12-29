@@ -6,8 +6,13 @@ from datetime import date, timedelta
 from typing import List, Optional
 from app.auth.limiter import limiter, READ_LIMIT, WRITE_LIMIT
 from app.routers.auth import get_current_user
-from app.services.authorization import has_gym_role, has_platform_role, resolve_active_membership
-from app.routers.rosters import resolve_effective_teacher
+from app.services.authorization import (
+    get_teacher_memberships,
+    has_gym_role,
+    has_platform_role,
+    resolve_active_membership,
+)
+from app.routers.rosters import resolve_effective_teacher, resolve_effective_teachers
 
 router = APIRouter()
 
@@ -107,6 +112,7 @@ def get_weekly_schedule(
     request: Request,
     week_start: Optional[date] = None,
     db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
     membership: models.GymMembership = Depends(get_active_membership),
 ):
     requested_start = week_start or date.today()
@@ -123,26 +129,26 @@ def get_weekly_schedule(
         )
         .all()
     )
+    setting = db.query(models.GymSetting).filter(models.GymSetting.gym_id == membership.gym_id).first()
+    restricted_visibility = setting and setting.teacher_dashboard_visibility == "rostered_teachers_only"
+    is_admin = has_platform_role(db, str(user.user_uuid)) or has_gym_role(
+        db, int(membership.id), ("Gym Admin", "Admin")
+    )
     for cls in classes:
         normalized_day = normalize_day(cls.day)
         if normalized_day is None:
             continue
         day_index = day_indexes[normalized_day]
+        scheduled_date = week_dates[day_index]
+        effective_teacher_uuids = resolve_effective_teachers(db, int(cls.id), int(membership.gym_id), scheduled_date)
+        if restricted_visibility and not is_admin:
+            if not has_gym_role(db, int(membership.id), ("Teacher",)):
+                continue
+            if str(user.user_uuid) not in effective_teacher_uuids:
+                continue
         class_data = schemas.ClassScheduleResponse.model_validate(cls).model_dump()
-        class_data["scheduled_date"] = week_dates[day_index]
-        instance = (
-            db.query(models.ClassInstance)
-            .filter(
-                models.ClassInstance.class_id == cls.id,
-                models.ClassInstance.class_date == week_dates[day_index],
-            )
-            .first()
-        )
-        effective_teacher_uuid = (
-            instance.teacher_uuid
-            if instance and instance.teacher_uuid
-            else resolve_effective_teacher(db, cls.id, int(membership.gym_id), week_dates[day_index])
-        )
+        class_data["scheduled_date"] = scheduled_date
+        effective_teacher_uuid = resolve_effective_teacher(db, int(cls.id), int(membership.gym_id), scheduled_date)
         class_data["effective_teacher_uuid"] = effective_teacher_uuid
         if effective_teacher_uuid:
             effective_teacher = (
@@ -153,6 +159,17 @@ def get_weekly_schedule(
             )
             if effective_teacher:
                 class_data["effective_teacher"] = schemas.UserResponse.model_validate(effective_teacher).model_dump()
+        secondary_uuids = effective_teacher_uuids[1:]
+        if secondary_uuids:
+            secondary_teachers = (
+                db.query(models.User)
+                .options(joinedload(models.User.rank_tier))
+                .filter(models.User.user_uuid.in_(secondary_uuids), models.User.is_current.is_(True))
+                .all()
+            )
+            class_data["secondary_teachers"] = [
+                schemas.UserResponse.model_validate(teacher).model_dump() for teacher in secondary_teachers
+            ]
         days[day_index]["classes"].append(class_data)
 
     for day in days:
@@ -163,6 +180,52 @@ def get_weekly_schedule(
         "week_end": week_dates[-1],
         "days": days,
     }
+
+
+@router.get("/my-schedule", response_model=schemas.TeacherScheduleResponse)
+@limiter.limit(READ_LIMIT)
+def get_my_schedule(
+    request: Request,
+    week_start: Optional[date] = None,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    memberships = get_teacher_memberships(db, str(user.user_uuid))
+    requested_start = week_start or date.today()
+    monday = requested_start - timedelta(days=requested_start.weekday())
+    week_dates = [monday + timedelta(days=index) for index in range(7)]
+    results = []
+
+    for membership in memberships:
+        gym = db.query(models.GymLocation).filter(models.GymLocation.id == membership.gym_id).first()
+        classes = (
+            db.query(models.ClassSchedule)
+            .filter(
+                models.ClassSchedule.is_current,
+                models.ClassSchedule.gym_id == membership.gym_id,
+            )
+            .all()
+        )
+        for cls in classes:
+            normalized_day = normalize_day(cls.day)
+            if normalized_day is None:
+                continue
+            scheduled_date = week_dates[WEEK_DAYS.index(normalized_day)]
+            teacher_uuids = resolve_effective_teachers(db, int(cls.id), int(membership.gym_id), scheduled_date)
+            if str(user.user_uuid) not in teacher_uuids:
+                continue
+            class_data = schemas.ClassScheduleResponse.model_validate(cls).model_dump()
+            class_data["scheduled_date"] = scheduled_date
+            class_data["effective_teacher_uuid"] = resolve_effective_teacher(
+                db, int(cls.id), int(membership.gym_id), scheduled_date
+            )
+            class_data["gym_name"] = gym.name if gym else f"Gym {membership.gym_id}"
+            results.append(class_data)
+
+    results.sort(
+        key=lambda item: (item["scheduled_date"], item.get("time") or "", item["class_name"], item["gym_name"])
+    )
+    return {"classes": results}
 
 
 @router.get("/{class_id}", response_model=schemas.ClassScheduleResponse)

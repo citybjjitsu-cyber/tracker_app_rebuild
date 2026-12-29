@@ -152,6 +152,9 @@ class GymLocation(Base):
     name = Column(String, unique=True, nullable=False)
     address = Column(Text)
 
+    settings = relationship("GymSetting", back_populates="gym", uselist=False)
+    branding = relationship("GymBranding", back_populates="gym", uselist=False)
+
 
 class ClassType(Base):
     __tablename__ = "class_types"
@@ -290,6 +293,9 @@ class ClassInstance(Base):
 
     attendance = relationship("Attendance", back_populates="class_instance")
     feedback = relationship("ClassFeedback", back_populates="class_instance")
+    teacher_assignments = relationship(
+        "ClassInstanceTeacher", back_populates="class_instance", cascade="all, delete-orphan"
+    )
     class_schedule = relationship("ClassSchedule", foreign_keys=[class_id])
     lesson = relationship("Lesson", foreign_keys=[lesson_id])
 
@@ -322,6 +328,63 @@ class ClassTeacherRoster(Base):
     gym = relationship("GymLocation")
     class_schedule = relationship("ClassSchedule", back_populates="teacher_rosters")
     teacher = relationship("User", foreign_keys=[teacher_uuid])
+
+
+class ClassInstanceTeacher(Base):
+    __tablename__ = "class_instance_teachers"
+    __table_args__ = (
+        Index("ix_class_instance_teachers_instance_role", "class_instance_id", "assignment_role"),
+        Index(
+            "uq_class_instance_teachers_active_primary",
+            "class_instance_id",
+            unique=True,
+            postgresql_where=sa_text("is_current = true AND assignment_role = 'primary'"),
+            sqlite_where=sa_text("is_current = 1 AND assignment_role = 'primary'"),
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    class_instance_id = Column(Integer, ForeignKey("class_instances.id"), nullable=False, index=True)
+    teacher_uuid = Column(String, ForeignKey("users.user_uuid"), nullable=False, index=True)
+    assignment_role = Column(String, nullable=False, default="primary")
+    priority = Column(Integer, nullable=False, default=0)
+    is_current = Column(Boolean, nullable=False, default=True, index=True)
+    created_by = Column(String, ForeignKey("users.user_uuid"), nullable=True)
+    created_at = Column(DateTime, default=_utcnow)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+    class_instance = relationship("ClassInstance", back_populates="teacher_assignments")
+    teacher = relationship("User", foreign_keys=[teacher_uuid])
+
+
+class GymSetting(Base):
+    __tablename__ = "gym_settings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    gym_id = Column(Integer, ForeignKey("gym_locations.id"), nullable=False, unique=True, index=True)
+    teacher_dashboard_visibility = Column(String, nullable=False, default="all_gym_teachers")
+    created_at = Column(DateTime, default=_utcnow)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+    gym = relationship("GymLocation", back_populates="settings")
+
+
+class GymBranding(Base):
+    __tablename__ = "gym_brandings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    gym_id = Column(Integer, ForeignKey("gym_locations.id"), nullable=False, unique=True, index=True)
+    primary_color = Column(String, nullable=False, default="#111827")
+    secondary_color = Column(String, nullable=False, default="#374151")
+    accent_color = Column(String, nullable=False, default="#f59e0b")
+    background_color = Column(String, nullable=False, default="#f8fafc")
+    foreground_color = Column(String, nullable=False, default="#111827")
+    logo_asset_url = Column(String, nullable=True)
+    enabled = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime, default=_utcnow)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+    gym = relationship("GymLocation", back_populates="branding")
 
 
 class Attendance(Base):
@@ -370,6 +433,7 @@ class ClassFeedback(Base):
     user_uuid = Column(String, ForeignKey("users.user_uuid"))
     attendance_id = Column(Integer, ForeignKey("attendance.id"))
     class_instance_id = Column(Integer, ForeignKey("class_instances.id"))
+    primary_teacher_uuid = Column(String, ForeignKey("users.user_uuid"), nullable=True, index=True)
     rating = Column(String)
     comment = Column(Text)
     created_at = Column(DateTime, default=_utcnow)
@@ -378,6 +442,7 @@ class ClassFeedback(Base):
     user = relationship("User", back_populates="feedback", foreign_keys=[user_uuid])
     attendance = relationship("Attendance", back_populates="feedback", foreign_keys=[attendance_id])
     class_instance = relationship("ClassInstance", back_populates="feedback")
+    primary_teacher = relationship("User", foreign_keys=[primary_teacher_uuid])
 
 
 class Comment(Base):

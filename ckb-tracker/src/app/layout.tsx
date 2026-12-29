@@ -6,6 +6,7 @@ import { KioskProvider } from "@/app/kiosk/KioskContext";
 import { AppLayout } from "@/components/AppLayout";
 import { NetworkStatusBanner } from "@/components/NetworkStatusBanner";
 import { ServiceWorkerRegistration } from "@/components/ServiceWorkerRegistration";
+import { GymBrandingProvider } from "@/components/GymBrandingProvider";
 
 export const metadata: Metadata = {
   title: "CKB Tracker",
@@ -45,11 +46,13 @@ export default function RootLayout({
       <body className="min-h-screen bg-[var(--background)] text-[var(--foreground)] antialiased font-sans">
         <ThemeProvider>
           <AuthProvider>
-            <KioskProvider>
-              <ServiceWorkerRegistration />
-              <NetworkStatusBanner />
-              <AppLayout>{children}</AppLayout>
-            </KioskProvider>
+            <GymBrandingProvider>
+              <KioskProvider>
+                <ServiceWorkerRegistration />
+                <NetworkStatusBanner />
+                <AppLayout>{children}</AppLayout>
+              </KioskProvider>
+            </GymBrandingProvider>
           </AuthProvider>
         </ThemeProvider>
       </body>

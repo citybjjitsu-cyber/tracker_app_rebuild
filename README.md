@@ -612,8 +612,9 @@ For frontend deployments, `NEXT_PUBLIC_SITE_TIMEZONE` may be set to the same IAN
 Deployment uses GitHub Actions:
 
 1. Push/PR to any branch → runs `test.yml` (lint, tests, migrations, coverage artifacts, and non-blocking E2E).
-2. A maintainer manually starts `deploy.yml` with `workflow_dispatch` and selects `dev` or `production`.
-3. Deployment runs the required checks, then triggers the corresponding Render deploy hook and Vercel production deployment.
+2. A maintainer manually migrates the live Render database when a release includes a pending schema migration. Follow the complete Phase 6C Render Shell procedure in `deployment_phases.md`.
+3. A maintainer manually starts `deploy.yml` with `workflow_dispatch` and selects `dev` or `production`.
+4. Deployment runs the required checks, then triggers the corresponding Render deploy hook and Vercel deployment.
 
 | Environment | Frontend | Backend | Database |
 |-------------|----------|---------|----------|
@@ -687,6 +688,10 @@ Or via CLI: `uv run ckb migrate-and-bootstrap --email admin@example.com --passwo
 cd backend
 uv run ckb bootstrap --email admin@example.com --password SecurePass123 --first-name Admin --last-name User
 ```
+
+### Manual Render Migration Reference
+
+For a live schema migration, do not run commands from a local machine against the production database and do not use the Admin UI reset action. Open the Render Shell for `ckb-tracker-api-dev`, run the documented backup, `alembic current`, `alembic upgrade head`, revision/table verification, restart, and smoke-test steps in `deployment_phases.md`, and record the resulting migration revision.
 
 ---
 

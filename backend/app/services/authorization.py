@@ -35,6 +35,15 @@ def get_active_memberships(db: Session, user_uuid: str) -> list[models.GymMember
     )
 
 
+def get_teacher_memberships(db: Session, user_uuid: str) -> list[models.GymMembership]:
+    memberships = get_active_memberships(db, user_uuid)
+    return [
+        membership
+        for membership in memberships
+        if has_gym_role(db, int(membership.id), ("Teacher", "Gym Admin", "Admin"))
+    ]
+
+
 def get_active_membership(
     db: Session,
     user_uuid: str,

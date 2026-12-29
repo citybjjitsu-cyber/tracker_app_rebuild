@@ -9,6 +9,7 @@ from app.routers.auth import get_current_user
 from app.auth.limiter import limiter, WRITE_LIMIT, READ_LIMIT, CSV_IMPORT_LIMIT
 from app.services.audit import create_audit_log
 from app.services.attendance import resolve_class_instance
+from app.routers.rosters import resolve_effective_teacher
 from app.timezone import local_today
 from app.services.authorization import require_active_membership, resolve_active_membership
 
@@ -79,14 +80,21 @@ def _create_attendance(
     if existing:
         return existing, False
 
-    teacher_uuid = teacher_uuid or cast(Optional[str], instance.teacher_uuid)
+    # Snapshot the effective teacher on attendance creation so later roster
+    # edits do not rewrite historical attribution.
+    instance_teacher_uuid = cast(Optional[str], instance.teacher_uuid)
+    effective_teacher_uuid = (
+        teacher_uuid or instance_teacher_uuid or resolve_effective_teacher(db, class_id, gym_id, target_date)
+    )
+    if effective_teacher_uuid and not instance_teacher_uuid:
+        setattr(instance, "teacher_uuid", effective_teacher_uuid)
 
     attendance = models.Attendance(
         gym_id=gym_id,
         user_uuid=user_uuid,
         class_id=class_id,
         class_instance_id=class_instance_id,
-        teacher_uuid=teacher_uuid,
+        teacher_uuid=effective_teacher_uuid,
         attendance_date=target_date,
         status="pending",
     )
