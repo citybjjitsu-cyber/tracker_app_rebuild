@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from starlette.requests import Request as StarRequest
 
 from app import models, schemas
@@ -34,6 +34,123 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+@router.get("/membership-requests", response_model=List[schemas.MembershipRequestResponse])
+@limiter.limit(READ_LIMIT)
+def list_membership_requests(
+    request: StarRequest,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(get_lite_admin_user),
+):
+    memberships = (
+        db.query(models.GymMembership)
+        .options(joinedload(models.GymMembership.user), joinedload(models.GymMembership.gym))
+        .filter(models.GymMembership.status == "pending")
+        .order_by(models.GymMembership.created_at.desc())
+        .limit(200)
+        .all()
+    )
+    return [
+        schemas.MembershipRequestResponse(
+            id=membership.id,
+            user_uuid=membership.user_uuid,
+            gym_id=membership.gym_id,
+            status=membership.status,
+            first_name=membership.user.first_name,
+            last_name=membership.user.last_name,
+            email=membership.user.email,
+            created_at=membership.created_at,
+            gym=membership.gym,
+        )
+        for membership in memberships
+    ]
+
+
+@router.patch("/membership-requests/{membership_id}", response_model=schemas.MembershipRequestResponse)
+@limiter.limit(WRITE_LIMIT)
+def decide_membership_request(
+    request: StarRequest,
+    membership_id: int,
+    data: schemas.MembershipRequestDecision,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(get_lite_admin_user),
+):
+    membership = (
+        db.query(models.GymMembership)
+        .options(joinedload(models.GymMembership.user), joinedload(models.GymMembership.gym))
+        .filter(models.GymMembership.id == membership_id, models.GymMembership.status == "pending")
+        .first()
+    )
+    if not membership:
+        raise HTTPException(status_code=404, detail="Pending membership request not found")
+
+    user = membership.user
+    if data.decision == "approve":
+        student_role = db.query(models.Role).filter(models.Role.name == "Student").first()
+        if not student_role:
+            raise HTTPException(status_code=500, detail="Student role is not configured")
+        user.is_current = True
+        membership.status = "active"
+        membership.status_reason = data.reason or "Approved by administrator"
+        membership.status_changed_at = models._utcnow()
+        membership.created_by = str(admin.user_uuid)
+        if (
+            not db.query(models.UserRole)
+            .filter(
+                models.UserRole.user_uuid == user.user_uuid,
+                models.UserRole.role_id == student_role.id,
+                models.UserRole.is_current,
+            )
+            .first()
+        ):
+            db.add(models.UserRole(user_uuid=user.user_uuid, role_id=student_role.id, is_current=True))
+        if (
+            not db.query(models.GymRoleAssignment)
+            .filter(
+                models.GymRoleAssignment.membership_id == membership.id,
+                models.GymRoleAssignment.role_id == student_role.id,
+                models.GymRoleAssignment.status == "active",
+            )
+            .first()
+        ):
+            db.add(
+                models.GymRoleAssignment(
+                    membership_id=membership.id,
+                    role_id=student_role.id,
+                    status="active",
+                    assigned_by=str(admin.user_uuid),
+                )
+            )
+        action = "membership_request_approved"
+    else:
+        membership.status = "deactivated"
+        membership.status_reason = data.reason or "Rejected by administrator"
+        membership.status_changed_at = models._utcnow()
+        action = "membership_request_rejected"
+
+    db.commit()
+    create_audit_log(
+        db,
+        action=action,
+        resource_type="gym_membership",
+        actor_uuid=str(admin.user_uuid),
+        resource_uuid=str(membership.id),
+        detail=membership.status_reason,
+        ip_address=request.client.host if request.client else "unknown",
+        user_agent=request.headers.get("user-agent"),
+    )
+    return schemas.MembershipRequestResponse(
+        id=membership.id,
+        user_uuid=membership.user_uuid,
+        gym_id=membership.gym_id,
+        status=membership.status,
+        first_name=user.first_name,
+        last_name=user.last_name,
+        email=user.email,
+        created_at=membership.created_at,
+        gym=membership.gym,
+    )
 
 
 @router.get("/invites", response_model=List[schemas.InviteListResponse])

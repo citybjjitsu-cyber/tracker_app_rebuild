@@ -345,6 +345,18 @@ export interface InviteRecord {
   created_at: string;
 }
 
+export interface MembershipRequest {
+  id: number;
+  user_uuid: string;
+  gym_id: number;
+  status: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  created_at: string;
+  gym?: GymLocation;
+}
+
 export interface Comment {
   id: number;
   comment_uuid: string;

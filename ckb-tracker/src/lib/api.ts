@@ -23,6 +23,7 @@ import type {
   PointsAdjustment,
   UserProgress,
   InviteRecord,
+  MembershipRequest,
   WeeklySchedule,
   TeacherSchedule,
   GymSetting,
@@ -867,6 +868,32 @@ export const inviteApi = {
   },
   testEmail: async (email: string) => {
     const response = await api.post('/admin/test-email', { email });
+    return response.data;
+  },
+};
+
+export const publicSignupApi = {
+  submit: async (data: {
+    gym_id: number;
+    first_name: string;
+    last_name: string;
+    email: string;
+    password: string;
+    pin: string;
+    website?: string;
+  }) => {
+    const response = await api.post<{ message: string }>('/auth/public-signup', data);
+    return response.data;
+  },
+};
+
+export const membershipRequestsApi = {
+  list: async () => {
+    const response = await api.get<MembershipRequest[]>('/admin/membership-requests');
+    return response.data;
+  },
+  decide: async (id: number, decision: 'approve' | 'reject', reason?: string) => {
+    const response = await api.patch<MembershipRequest>(`/admin/membership-requests/${id}`, { decision, reason });
     return response.data;
   },
 };

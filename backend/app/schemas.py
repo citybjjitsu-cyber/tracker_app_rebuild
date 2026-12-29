@@ -216,6 +216,52 @@ class GymMembershipStatusUpdate(BaseModel):
     reason: Optional[str] = Field(default=None, max_length=500)
 
 
+class PublicSignupRequest(BaseModel):
+    gym_id: int
+    first_name: str = Field(min_length=1, max_length=100)
+    last_name: str = Field(min_length=1, max_length=100)
+    email: EmailStr = Field(max_length=255)
+    password: str = Field(min_length=8, max_length=128)
+    pin: str = Field(min_length=4, max_length=8, pattern=PIN_REGEX)
+    website: Optional[str] = Field(default=None, max_length=200)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_complexity(cls, v):
+        if not re.search(r"[A-Z]", v):
+            raise ValueError("Password must contain at least one uppercase letter")
+        if not re.search(r"[a-z]", v):
+            raise ValueError("Password must contain at least one lowercase letter")
+        if not re.search(r"\d", v):
+            raise ValueError("Password must contain at least one digit")
+        if not re.search(r"[!@#$%^&*(),.?\":{}|<>]", v):
+            raise ValueError("Password must contain at least one special character")
+        return v
+
+
+class PublicSignupResponse(BaseModel):
+    message: str
+
+
+class MembershipRequestResponse(BaseModel):
+    id: int
+    user_uuid: str
+    gym_id: int
+    status: str
+    first_name: str
+    last_name: str
+    email: EmailStr
+    created_at: datetime
+    gym: Optional[GymLocationResponse] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class MembershipRequestDecision(BaseModel):
+    decision: str = Field(pattern="^(approve|reject)$")
+    reason: Optional[str] = Field(default=None, max_length=500)
+
+
 class GymRoleAssignmentResponse(BaseModel):
     id: int
     membership_id: int

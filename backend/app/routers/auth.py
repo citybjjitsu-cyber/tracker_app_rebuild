@@ -630,6 +630,60 @@ def change_password(
     return {"message": "Password changed successfully"}
 
 
+@router.post("/public-signup", response_model=schemas.PublicSignupResponse)
+@limiter.limit(REGISTRATION_LIMIT)
+def public_signup(
+    request: Request,
+    data: schemas.PublicSignupRequest,
+    db: Session = Depends(get_db),
+):
+    if data.website:
+        return schemas.PublicSignupResponse(message="Your request was received and is waiting for admin review.")
+
+    gym = db.query(models.GymLocation).filter(models.GymLocation.id == data.gym_id).first()
+    if not gym:
+        raise HTTPException(status_code=404, detail="Gym not found")
+
+    email = str(data.email).lower()
+    existing_user = db.query(models.User).filter(models.User.email == email).first()
+    if existing_user:
+        raise HTTPException(status_code=409, detail="An account or signup request already exists for this email")
+
+    user = models.User(
+        user_uuid=str(uuid.uuid4()),
+        email=email,
+        first_name=data.first_name,
+        last_name=data.last_name,
+        rank="White",
+        is_current=False,
+        password_hash=pwd_context.hash(data.password),
+        pin_hash=pwd_context.hash(data.pin),
+    )
+    db.add(user)
+    db.flush()
+    membership = models.GymMembership(
+        user_uuid=user.user_uuid,
+        gym_id=data.gym_id,
+        status="pending",
+        is_primary=True,
+        status_reason="Public signup awaiting admin approval",
+    )
+    db.add(membership)
+    db.commit()
+
+    create_audit_log(
+        db,
+        action="public_signup_submitted",
+        resource_type="gym_membership",
+        actor_uuid=user.user_uuid,
+        resource_uuid=str(membership.id),
+        detail=f"Public signup submitted for gym {data.gym_id}",
+        ip_address=request.client.host if request.client else "unknown",
+        user_agent=request.headers.get("user-agent"),
+    )
+    return schemas.PublicSignupResponse(message="Your request was received and is waiting for admin review.")
+
+
 @router.get("/invite")
 @limiter.limit(READ_LIMIT)
 def validate_invite(

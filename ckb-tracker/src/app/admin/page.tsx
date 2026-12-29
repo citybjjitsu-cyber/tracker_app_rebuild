@@ -33,6 +33,7 @@ import {
   rankTiersApi,
   pointsAdjustmentsApi,
   inviteApi,
+  membershipRequestsApi,
   resetApi,
   membershipsApi,
   setActiveGymId,
@@ -41,7 +42,7 @@ import {
 import type { AttendanceOverview } from '@/lib/api';
 import { cn, formatDate, DAYS_OF_WEEK, getRankColor } from '@/lib/utils';
 import { Camera, Plus, Shield, X, Edit3, UserX, UserCheck } from 'lucide-react';
-import type { User, ClassSchedule, Role, Term, TermTarget, Curriculum, Lesson, GymLocation, ClassType, Rank, News, ClassInstance, ClassTeacherRoster, FeedbackStats, AttendanceTrend, DashboardStats, ClassFeedback, RankTier, PointsAdjustment, UserProgress, InviteRecord, GymBranding } from '@/types';
+import type { User, ClassSchedule, Role, Term, TermTarget, Curriculum, Lesson, GymLocation, ClassType, Rank, News, ClassInstance, ClassTeacherRoster, FeedbackStats, AttendanceTrend, DashboardStats, ClassFeedback, RankTier, PointsAdjustment, UserProgress, InviteRecord, GymBranding, MembershipRequest } from '@/types';
 import { Bar } from 'react-chartjs-2';
 import {
   Chart as ChartJS,
@@ -171,6 +172,8 @@ export default function AdminPage() {
   const [classEditForm, setClassEditForm] = useState({ class_name: '', day: '', time: '', points: 0, gym_id: '', class_type_id: '' });
   const [isImportingCsv, setIsImportingCsv] = useState(false);
   const [invites, setInvites] = useState<InviteRecord[]>([]);
+  const [membershipRequests, setMembershipRequests] = useState<MembershipRequest[]>([]);
+  const [membershipRequestError, setMembershipRequestError] = useState('');
   const [inviteLoadError, setInviteLoadError] = useState('');
   const [userLoadError, setUserLoadError] = useState('');
   const [isLoadingUsers, setIsLoadingUsers] = useState(false);
@@ -251,6 +254,7 @@ export default function AdminPage() {
   useEffect(() => {
     if (activeTab === 'invites' && isLiteAdmin) {
       loadInvites();
+      loadMembershipRequests();
     }
   }, [activeTab, isLiteAdmin]);
 
@@ -953,6 +957,16 @@ export default function AdminPage() {
     }
   }
 
+  async function loadMembershipRequests() {
+    setMembershipRequestError('');
+    try {
+      setMembershipRequests(await membershipRequestsApi.list());
+    } catch (error) {
+      console.error('Error loading membership requests:', error);
+      setMembershipRequestError('Unable to load signup requests. Please refresh and try again.');
+    }
+  }
+
   async function loadTeacherRosters() {
     try {
       const [rosters, setting, branding] = await Promise.all([
@@ -1099,7 +1113,7 @@ export default function AdminPage() {
   const tabs = [
     { id: 'attendance-overview', label: 'Attendance Overview' },
     { id: 'users', label: 'User Admin' },
-    { id: 'invites', label: 'Invites' },
+    { id: 'invites', label: 'Invites & Signups' },
     { id: 'classes', label: 'Class Schedule' },
     { id: 'gyms', label: 'Gyms & Types' },
     { id: 'terms', label: 'Terms' },
@@ -3502,9 +3516,16 @@ export default function AdminPage() {
           </div>
         )}
 
-        {activeTab === 'invites' && (
+      {activeTab === 'invites' && (
           <div className="space-y-6">
-            <Card>
+             <Card>
+               <CardHeader><CardTitle>Signup Requests</CardTitle></CardHeader>
+               <CardContent>
+                 {membershipRequestError ? <p className="text-sm text-red-500">{membershipRequestError}</p> : membershipRequests.length === 0 ? <p className="text-sm text-slate-500">No pending signup requests.</p> : <div className="space-y-2">{membershipRequests.map((request) => <div key={request.id} className="flex items-center justify-between gap-4 rounded-lg bg-slate-100 p-3 dark:bg-slate-800"><div><p className="font-medium">{request.first_name} {request.last_name}</p><p className="text-sm text-slate-500">{request.email} · {request.gym?.name || `Gym ${request.gym_id}`}</p><p className="text-xs text-slate-400">Submitted {new Date(request.created_at).toLocaleString()}</p></div><div className="flex gap-2"><Button size="sm" onClick={async () => { await membershipRequestsApi.decide(request.id, 'approve'); loadMembershipRequests(); }}>Approve</Button><Button variant="destructive" size="sm" onClick={async () => { if (confirm('Reject this signup request?')) { await membershipRequestsApi.decide(request.id, 'reject'); loadMembershipRequests(); } }}>Reject</Button></div></div>)}</div>}
+               </CardContent>
+             </Card>
+
+             <Card>
               <CardHeader>
                 <div className="flex items-center justify-between w-full">
                   <CardTitle>Send Invite</CardTitle>
