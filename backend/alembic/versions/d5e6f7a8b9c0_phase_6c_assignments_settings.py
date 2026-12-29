@@ -64,7 +64,7 @@ def upgrade() -> None:
         """
         INSERT INTO class_instance_teachers
             (class_instance_id, teacher_uuid, assignment_role, priority, is_current)
-        SELECT id, teacher_uuid, 'primary', 0, 1
+        SELECT id, teacher_uuid, 'primary', 0, TRUE
         FROM class_instances
         WHERE teacher_uuid IS NOT NULL
         """
