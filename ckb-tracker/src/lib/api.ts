@@ -892,8 +892,8 @@ export const membershipRequestsApi = {
     const response = await api.get<MembershipRequest[]>('/admin/membership-requests');
     return response.data;
   },
-  decide: async (id: number, decision: 'approve' | 'reject', reason?: string) => {
-    const response = await api.patch<MembershipRequest>(`/admin/membership-requests/${id}`, { decision, reason });
+  decide: async (id: number, decision: 'approve' | 'reject', options?: { reason?: string; role_id?: number; rank_tier_id?: number }) => {
+    const response = await api.patch<MembershipRequest>(`/admin/membership-requests/${id}`, { decision, ...options });
     return response.data;
   },
 };

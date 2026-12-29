@@ -87,10 +87,25 @@ def decide_membership_request(
 
     user = membership.user
     if data.decision == "approve":
-        student_role = db.query(models.Role).filter(models.Role.name == "Student").first()
-        if not student_role:
+        selected_role = (
+            db.query(models.Role).filter(models.Role.id == data.role_id).first()
+            if data.role_id
+            else db.query(models.Role).filter(models.Role.name == "Student").first()
+        )
+        if not selected_role:
             raise HTTPException(status_code=500, detail="Student role is not configured")
+        if selected_role.name in {"Admin", "Lite-Admin"}:
+            raise HTTPException(
+                status_code=403, detail="Platform admin roles cannot be assigned during signup approval"
+            )
+        rank_tier = None
+        if data.rank_tier_id:
+            rank_tier = db.query(models.RankTier).filter(models.RankTier.id == data.rank_tier_id).first()
+            if not rank_tier:
+                raise HTTPException(status_code=400, detail="Selected rank was not found")
         user.is_current = True
+        user.rank_tier_id = rank_tier.id if rank_tier else user.rank_tier_id
+        user.rank = rank_tier.rank if rank_tier else (user.rank or "White")
         membership.status = "active"
         membership.status_reason = data.reason or "Approved by administrator"
         membership.status_changed_at = models._utcnow()
@@ -99,17 +114,17 @@ def decide_membership_request(
             not db.query(models.UserRole)
             .filter(
                 models.UserRole.user_uuid == user.user_uuid,
-                models.UserRole.role_id == student_role.id,
+                models.UserRole.role_id == selected_role.id,
                 models.UserRole.is_current,
             )
             .first()
         ):
-            db.add(models.UserRole(user_uuid=user.user_uuid, role_id=student_role.id, is_current=True))
+            db.add(models.UserRole(user_uuid=user.user_uuid, role_id=selected_role.id, is_current=True))
         if (
             not db.query(models.GymRoleAssignment)
             .filter(
                 models.GymRoleAssignment.membership_id == membership.id,
-                models.GymRoleAssignment.role_id == student_role.id,
+                models.GymRoleAssignment.role_id == selected_role.id,
                 models.GymRoleAssignment.status == "active",
             )
             .first()
@@ -117,7 +132,7 @@ def decide_membership_request(
             db.add(
                 models.GymRoleAssignment(
                     membership_id=membership.id,
-                    role_id=student_role.id,
+                    role_id=selected_role.id,
                     status="active",
                     assigned_by=str(admin.user_uuid),
                 )

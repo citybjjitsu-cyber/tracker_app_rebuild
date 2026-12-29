@@ -111,14 +111,27 @@ def test_public_signup_waits_for_admin_approval(client, headers, db_session):
     requests = client.get("/admin/membership-requests", headers=headers)
     assert requests.status_code == 200
     request = next(item for item in requests.json() if item["email"] == "new.student@example.com")
+    student_role = db_session.query(models.Role).filter(models.Role.name == "Student").one()
+    white_rank = db_session.query(models.RankTier).filter(models.RankTier.rank == "White").first()
 
     approved = client.patch(
         f"/admin/membership-requests/{request['id']}",
-        json={"decision": "approve"},
+        json={"decision": "approve", "role_id": student_role.id, "rank_tier_id": white_rank.id if white_rank else None},
         headers=headers,
     )
     assert approved.status_code == 200
     assert approved.json()["status"] == "active"
+    approved_user = db_session.query(models.User).filter(models.User.email == "new.student@example.com").one()
+    assert approved_user.rank == "White"
+    assert (
+        db_session.query(models.UserRole)
+        .filter(
+            models.UserRole.user_uuid == approved_user.user_uuid,
+            models.UserRole.role_id == student_role.id,
+            models.UserRole.is_current,
+        )
+        .first()
+    )
 
     duplicate = client.post(
         "/auth/public-signup",
