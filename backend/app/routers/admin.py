@@ -163,6 +163,7 @@ def list_invites(
     invites = (
         db.query(models.InviteToken)
         .filter(models.InviteToken.consumed_at.is_(None))
+        .filter(models.InviteToken.expires_at > _utcnow())
         .order_by(models.InviteToken.created_at.desc())
         .limit(100)
         .all()

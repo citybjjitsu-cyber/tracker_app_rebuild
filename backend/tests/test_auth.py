@@ -275,6 +275,47 @@ def test_list_invites_returns_pending_invites(client, headers, db_session):
     assert response.json()[0]["user_email"] == "pending@test.com"
 
 
+def test_list_invites_hides_expired_and_consumed_invites(client, headers, db_session):
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    expired_user = models.User(
+        user_uuid="expired-invite-user-0000-0000-000000000001",
+        email="expired@test.com",
+        first_name="Expired",
+        last_name="User",
+        is_current=True,
+    )
+    consumed_user = models.User(
+        user_uuid="consumed-invite-user-0000-0000-000000000002",
+        email="consumed@test.com",
+        first_name="Consumed",
+        last_name="User",
+        is_current=True,
+    )
+    db_session.add_all([expired_user, consumed_user])
+    db_session.flush()
+    db_session.add_all(
+        [
+            models.InviteToken(
+                token_hash="expired-token-hash",
+                user_uuid=expired_user.user_uuid,
+                expires_at=now - timedelta(minutes=1),
+            ),
+            models.InviteToken(
+                token_hash="consumed-token-hash",
+                user_uuid=consumed_user.user_uuid,
+                expires_at=now + timedelta(hours=1),
+                consumed_at=now,
+            ),
+        ]
+    )
+    db_session.commit()
+
+    response = client.get("/admin/invites", headers=headers)
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
 def test_test_email_returns_gateway_error_when_delivery_fails(client, headers):
     with patch("app.routers.admin.send_test_email", return_value=False):
         response = client.post(
