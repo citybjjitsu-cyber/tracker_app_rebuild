@@ -260,6 +260,8 @@ class MembershipRequestResponse(BaseModel):
 class MembershipRequestDecision(BaseModel):
     decision: str = Field(pattern="^(approve|reject)$")
     reason: Optional[str] = Field(default=None, max_length=500)
+    role_id: Optional[int] = Field(default=None, gt=0)
+    rank_tier_id: Optional[int] = Field(default=None, gt=0)
 
 
 class GymRoleAssignmentResponse(BaseModel):

@@ -173,6 +173,7 @@ export default function AdminPage() {
   const [isImportingCsv, setIsImportingCsv] = useState(false);
   const [invites, setInvites] = useState<InviteRecord[]>([]);
   const [membershipRequests, setMembershipRequests] = useState<MembershipRequest[]>([]);
+  const [approvalSelections, setApprovalSelections] = useState<Record<number, { role_id: string; rank_tier_id: string }>>({});
   const [membershipRequestError, setMembershipRequestError] = useState('');
   const [inviteLoadError, setInviteLoadError] = useState('');
   const [userLoadError, setUserLoadError] = useState('');
@@ -966,6 +967,18 @@ export default function AdminPage() {
       setMembershipRequestError('Unable to load signup requests. Please refresh and try again.');
     }
   }
+
+  const getApprovalSelection = (requestId: number) => approvalSelections[requestId] || {
+    role_id: roles.find((role) => role.name === 'Student')?.id.toString() || '',
+    rank_tier_id: rankTiers.find((tier) => tier.rank === 'White')?.id.toString() || '',
+  };
+
+  const updateApprovalSelection = (requestId: number, field: 'role_id' | 'rank_tier_id', value: string) => {
+    setApprovalSelections((current) => ({
+      ...current,
+      [requestId]: { ...getApprovalSelection(requestId), [field]: value },
+    }));
+  };
 
   async function loadTeacherRosters() {
     try {
@@ -3521,7 +3534,7 @@ export default function AdminPage() {
              <Card>
                <CardHeader><CardTitle>Signup Requests</CardTitle></CardHeader>
                <CardContent>
-                 {membershipRequestError ? <p className="text-sm text-red-500">{membershipRequestError}</p> : membershipRequests.length === 0 ? <p className="text-sm text-slate-500">No pending signup requests.</p> : <div className="space-y-2">{membershipRequests.map((request) => <div key={request.id} className="flex items-center justify-between gap-4 rounded-lg bg-slate-100 p-3 dark:bg-slate-800"><div><p className="font-medium">{request.first_name} {request.last_name}</p><p className="text-sm text-slate-500">{request.email} · {request.gym?.name || `Gym ${request.gym_id}`}</p><p className="text-xs text-slate-400">Submitted {new Date(request.created_at).toLocaleString()}</p></div><div className="flex gap-2"><Button size="sm" onClick={async () => { try { await membershipRequestsApi.decide(request.id, 'approve'); await loadMembershipRequests(); } catch (err: unknown) { const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || 'Could not approve this request.'; setMembershipRequestError(detail); } }}>Approve</Button><Button variant="destructive" size="sm" onClick={async () => { if (confirm('Reject this signup request?')) { try { await membershipRequestsApi.decide(request.id, 'reject'); await loadMembershipRequests(); } catch (err: unknown) { const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || 'Could not reject this request.'; setMembershipRequestError(detail); } } }}>Reject</Button></div></div>)}</div>}
+                 {membershipRequestError ? <p className="text-sm text-red-500">{membershipRequestError}</p> : membershipRequests.length === 0 ? <p className="text-sm text-slate-500">No pending signup requests.</p> : <div className="space-y-3">{membershipRequests.map((request) => { const selection = getApprovalSelection(request.id); return <div key={request.id} className="rounded-lg bg-slate-100 p-3 dark:bg-slate-800"><div className="flex items-center justify-between gap-4"><div><p className="font-medium">{request.first_name} {request.last_name}</p><p className="text-sm text-slate-500">{request.email} · {request.gym?.name || `Gym ${request.gym_id}`}</p><p className="text-xs text-slate-400">Submitted {new Date(request.created_at).toLocaleString()}</p></div><div className="flex gap-2"><Button size="sm" onClick={async () => { try { await membershipRequestsApi.decide(request.id, 'approve', { role_id: Number(selection.role_id), rank_tier_id: Number(selection.rank_tier_id) }); await loadMembershipRequests(); } catch (err: unknown) { const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || 'Could not approve this request.'; setMembershipRequestError(detail); } }}>Approve</Button><Button variant="destructive" size="sm" onClick={async () => { if (confirm('Reject this signup request?')) { try { await membershipRequestsApi.decide(request.id, 'reject'); await loadMembershipRequests(); } catch (err: unknown) { const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || 'Could not reject this request.'; setMembershipRequestError(detail); } } }}>Reject</Button></div></div><div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2"><Select label="Role" value={selection.role_id} onChange={(event) => updateApprovalSelection(request.id, 'role_id', event.target.value)} options={roles.filter((role) => !['Admin', 'Lite-Admin'].includes(role.name)).map((role) => ({ value: role.id.toString(), label: role.name }))} /><Select label="Rank" value={selection.rank_tier_id} onChange={(event) => updateApprovalSelection(request.id, 'rank_tier_id', event.target.value)} options={rankTiers.map((tier) => ({ value: tier.id.toString(), label: tier.display_name }))} /></div></div>; })}</div>}
                </CardContent>
              </Card>
 
