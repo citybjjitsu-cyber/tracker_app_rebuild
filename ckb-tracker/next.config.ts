@@ -29,6 +29,7 @@ const nextConfig: NextConfig = {
       'attendance',
       'classes',
       'class-instances',
+      'class-teacher-rosters',
       'class-types',
       'comments',
       'curricula',
