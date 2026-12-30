@@ -88,6 +88,7 @@ def has_primary_roster_cover(
     class_id: int,
     start_date: Optional[date],
     end_date: Optional[date],
+    exclude_id: Optional[int] = None,
 ) -> bool:
     conditions = [
         models.ClassTeacherRoster.gym_id == gym_id,
@@ -95,6 +96,8 @@ def has_primary_roster_cover(
         models.ClassTeacherRoster.assignment_role == "primary",
         models.ClassTeacherRoster.is_current.is_(True),
     ]
+    if exclude_id is not None:
+        conditions.append(models.ClassTeacherRoster.id != exclude_id)
     if start_date is not None:
         conditions.append(
             models.ClassTeacherRoster.start_date.is_(None) | (models.ClassTeacherRoster.start_date <= start_date)
@@ -104,6 +107,30 @@ def has_primary_roster_cover(
             models.ClassTeacherRoster.end_date.is_(None) | (models.ClassTeacherRoster.end_date >= end_date)
         )
     return db.query(models.ClassTeacherRoster).filter(*conditions).first() is not None
+
+
+def find_overlapping_secondary_roster(
+    db: Session,
+    gym_id: int,
+    class_id: int,
+    start_date: Optional[date],
+    end_date: Optional[date],
+):
+    conditions = [
+        models.ClassTeacherRoster.gym_id == gym_id,
+        models.ClassTeacherRoster.class_id == class_id,
+        models.ClassTeacherRoster.assignment_role == "secondary",
+        models.ClassTeacherRoster.is_current.is_(True),
+    ]
+    if start_date is not None:
+        conditions.append(
+            models.ClassTeacherRoster.end_date.is_(None) | (models.ClassTeacherRoster.end_date >= start_date)
+        )
+    if end_date is not None:
+        conditions.append(
+            models.ClassTeacherRoster.start_date.is_(None) | (models.ClassTeacherRoster.start_date <= end_date)
+        )
+    return db.query(models.ClassTeacherRoster).filter(*conditions).first()
 
 
 def validate_teacher(db: Session, teacher_uuid: str, gym_id: int) -> models.User:
@@ -268,6 +295,7 @@ def update_roster(
         db_roster.class_id,
         start_date,
         end_date,
+        exclude_id=db_roster.id,
     ):
         raise HTTPException(status_code=409, detail="Add a primary roster before adding a secondary teacher")
     for key, value in values.items():
@@ -297,6 +325,19 @@ def delete_roster(
     )
     if not db_roster:
         raise HTTPException(status_code=404, detail="Roster assignment not found")
+    if db_roster.assignment_role == "primary" and db_roster.is_current:
+        secondary_exists = find_overlapping_secondary_roster(
+            db,
+            int(membership.gym_id),
+            db_roster.class_id,
+            db_roster.start_date,
+            db_roster.end_date,
+        )
+        if secondary_exists:
+            raise HTTPException(
+                status_code=409,
+                detail="Remove secondary teachers before removing the primary roster",
+            )
     db_roster.is_current = False
     db.commit()
     return {"message": "Roster assignment removed"}

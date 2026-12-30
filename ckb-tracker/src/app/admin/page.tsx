@@ -124,6 +124,7 @@ export default function AdminPage() {
   const [teacherAssignmentForm, setTeacherAssignmentForm] = useState({ class_id: '', date: '', teacher_uuid: '', secondary_teacher_uuids: [] as string[] });
   const [teacherRosters, setTeacherRosters] = useState<ClassTeacherRoster[]>([]);
   const [teacherRosterForm, setTeacherRosterForm] = useState({ class_id: '', teacher_uuid: '', secondary_teacher_uuids: [] as string[], start_date: '', end_date: '', assignment_role: 'primary', priority: '0' });
+  const [editingTeacherRosterId, setEditingTeacherRosterId] = useState<number | null>(null);
   const [teacherDashboardVisibility, setTeacherDashboardVisibility] = useState<'all_gym_teachers' | 'rostered_teachers_only'>('all_gym_teachers');
   const [brandingForm, setBrandingForm] = useState<Omit<GymBranding, 'gym_id'>>({
     primary_color: '#111827',
@@ -220,11 +221,9 @@ export default function AdminPage() {
     if (activeTab === 'lessons' || activeTab === 'assign') {
       loadClassInstances();
       loadTeachers();
-    }
-    if (activeTab === 'lessons' || activeTab === 'assign') {
       loadTeacherRosters();
     }
-  }, [activeTab]);
+  }, [activeTab, selectedAdminGymId]);
 
   useEffect(() => {
     if (activeTab === 'database') {
@@ -1049,17 +1048,30 @@ export default function AdminPage() {
         end_date: teacherRosterForm.end_date || undefined,
         priority: Number(teacherRosterForm.priority) || 0,
       };
-      await teacherRostersApi.create({ ...base, teacher_uuid: teacherRosterForm.teacher_uuid, assignment_role: 'primary' });
-      await Promise.all(
-        teacherRosterForm.secondary_teacher_uuids
-          .filter((teacherUuid) => teacherUuid !== teacherRosterForm.teacher_uuid)
-          .map((teacherUuid) => teacherRostersApi.create({
-            ...base,
-            teacher_uuid: teacherUuid,
-            assignment_role: 'secondary',
-          }))
-      );
+      if (editingTeacherRosterId !== null) {
+        await teacherRostersApi.update(editingTeacherRosterId, {
+          teacher_uuid: teacherRosterForm.teacher_uuid,
+          start_date: base.start_date,
+          end_date: base.end_date,
+          assignment_role: teacherRosterForm.assignment_role as 'primary' | 'secondary',
+          priority: base.priority,
+        });
+      } else {
+        await teacherRostersApi.create({ ...base, teacher_uuid: teacherRosterForm.teacher_uuid, assignment_role: teacherRosterForm.assignment_role });
+        if (teacherRosterForm.assignment_role === 'primary') {
+          await Promise.all(
+            teacherRosterForm.secondary_teacher_uuids
+              .filter((teacherUuid) => teacherUuid !== teacherRosterForm.teacher_uuid)
+              .map((teacherUuid) => teacherRostersApi.create({
+                ...base,
+                teacher_uuid: teacherUuid,
+                assignment_role: 'secondary',
+              }))
+          );
+        }
+      }
       await loadTeacherRosters();
+      setEditingTeacherRosterId(null);
       setTeacherRosterForm({ class_id: '', teacher_uuid: '', secondary_teacher_uuids: [], start_date: '', end_date: '', assignment_role: 'primary', priority: '0' });
     } catch (error) {
       console.error('Error creating recurring roster:', error);
@@ -1077,6 +1089,24 @@ export default function AdminPage() {
       console.error('Error removing recurring roster:', error);
       alert('Failed to remove recurring roster');
     }
+  };
+
+  const editTeacherRoster = (roster: ClassTeacherRoster) => {
+    setEditingTeacherRosterId(roster.id);
+    setTeacherRosterForm({
+      class_id: String(roster.class_id),
+      teacher_uuid: roster.teacher_uuid,
+      secondary_teacher_uuids: [],
+      start_date: roster.start_date || '',
+      end_date: roster.end_date || '',
+      assignment_role: roster.assignment_role,
+      priority: String(roster.priority),
+    });
+  };
+
+  const cancelTeacherRosterEdit = () => {
+    setEditingTeacherRosterId(null);
+    setTeacherRosterForm({ class_id: '', teacher_uuid: '', secondary_teacher_uuids: [], start_date: '', end_date: '', assignment_role: 'primary', priority: '0' });
   };
 
   const searchFeedback = async () => {
@@ -2717,7 +2747,7 @@ export default function AdminPage() {
             <div className="grid grid-cols-2 gap-6">
               <Card>
                 <CardHeader>
-                  <CardTitle>Create Recurring Teacher Roster</CardTitle>
+                   <CardTitle>{editingTeacherRosterId === null ? 'Create Recurring Teacher Roster' : 'Edit Recurring Teacher Roster'}</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <p className="text-sm text-slate-500">
@@ -2730,29 +2760,42 @@ export default function AdminPage() {
                     options={[{ value: '', label: 'Select...' }, ...classes.map(c => ({ value: c.id.toString(), label: `${c.class_name} (${c.day || 'unscheduled'})` }))]}
                   />
                    <Select
-                     label="Primary teacher"
+                     label="Teacher"
                      value={teacherRosterForm.teacher_uuid}
                      onChange={(e) => setTeacherRosterForm({ ...teacherRosterForm, teacher_uuid: e.target.value })}
                      options={[{ value: '', label: 'Select...' }, ...teachers.map(t => ({ value: t.user_uuid, label: `${t.first_name} ${t.last_name} (${t.rank})` }))]}
                    />
-                   <label className="block text-sm font-medium text-slate-700">
-                     Secondary teachers
-                     <select
-                       multiple
-                       value={teacherRosterForm.secondary_teacher_uuids}
-                       onChange={(event) => setTeacherRosterForm({
-                         ...teacherRosterForm,
-                         secondary_teacher_uuids: Array.from(event.target.selectedOptions, (option) => option.value),
-                       })}
-                       className="mt-1 min-h-24 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                     >
-                       {teachers.filter((teacher) => teacher.user_uuid !== teacherRosterForm.teacher_uuid).map((teacher) => (
-                         <option key={teacher.user_uuid} value={teacher.user_uuid}>
-                           {teacher.first_name} {teacher.last_name} ({teacher.rank})
-                         </option>
-                       ))}
-                     </select>
-                   </label>
+                    {editingTeacherRosterId === null && (
+                      <>
+                        <Select
+                          label="Assignment type"
+                          value={teacherRosterForm.assignment_role}
+                          onChange={(e) => setTeacherRosterForm({ ...teacherRosterForm, assignment_role: e.target.value })}
+                          options={[{ value: 'primary', label: 'Primary teacher' }, { value: 'secondary', label: 'Secondary teacher' }]}
+                        />
+                        {teacherRosterForm.assignment_role === 'primary' && (
+                          <label className="block text-sm font-medium text-slate-700">
+                            Secondary teachers
+                            <select
+                              multiple
+                              value={teacherRosterForm.secondary_teacher_uuids}
+                              onChange={(event) => setTeacherRosterForm({
+                                ...teacherRosterForm,
+                                secondary_teacher_uuids: Array.from(event.target.selectedOptions, (option) => option.value),
+                              })}
+                              className="mt-1 min-h-24 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                            >
+                              {teachers.filter((teacher) => teacher.user_uuid !== teacherRosterForm.teacher_uuid).map((teacher) => (
+                                <option key={teacher.user_uuid} value={teacher.user_uuid}>
+                                  {teacher.first_name} {teacher.last_name} ({teacher.rank})
+                                </option>
+                              ))}
+                            </select>
+                            <span className="mt-1 block text-xs font-normal text-slate-500">Use Ctrl or Command to select more than one.</span>
+                          </label>
+                        )}
+                      </>
+                    )}
                   <div className="grid grid-cols-2 gap-4">
                     <Input
                       label="Start date (optional)"
@@ -2777,9 +2820,16 @@ export default function AdminPage() {
                       onChange={(e) => setTeacherRosterForm({ ...teacherRosterForm, priority: e.target.value })}
                     />
                   </div>
-                  <Button onClick={handleCreateTeacherRoster} disabled={isProcessing}>
-                    Save Recurring Roster
-                  </Button>
+                   <div className="flex flex-wrap gap-2">
+                     <Button onClick={handleCreateTeacherRoster} disabled={isProcessing}>
+                       {editingTeacherRosterId === null ? 'Save Recurring Roster' : 'Update Recurring Roster'}
+                     </Button>
+                     {editingTeacherRosterId !== null && (
+                       <Button variant="outline" onClick={cancelTeacherRosterEdit} disabled={isProcessing}>
+                         Cancel edit
+                       </Button>
+                     )}
+                   </div>
                 </CardContent>
               </Card>
 
@@ -2883,9 +2933,14 @@ export default function AdminPage() {
                               {(roster.start_date || roster.end_date) && ` · ${roster.start_date || 'open'} to ${roster.end_date || 'open'}`}
                             </p>
                           </div>
-                          <Button variant="outline" size="sm" onClick={() => handleRemoveTeacherRoster(roster.id)}>
-                            Remove
-                          </Button>
+                           <div className="flex shrink-0 gap-2">
+                             <Button variant="outline" size="sm" onClick={() => editTeacherRoster(roster)}>
+                               Edit
+                             </Button>
+                             <Button variant="outline" size="sm" onClick={() => handleRemoveTeacherRoster(roster.id)}>
+                               Remove
+                             </Button>
+                           </div>
                         </div>
                       );
                     })}
