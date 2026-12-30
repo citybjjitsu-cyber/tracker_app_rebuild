@@ -326,6 +326,9 @@ class ClassScheduleResponse(ClassScheduleBase):
     created_date: datetime
     gym: Optional[GymLocationResponse] = None
     class_type: Optional[ClassTypeResponse] = None
+    effective_teacher_uuid: Optional[str] = None
+    effective_teacher: Optional[UserResponse] = None
+    secondary_teachers: List[UserResponse] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 

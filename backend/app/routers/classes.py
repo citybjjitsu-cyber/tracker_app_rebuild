@@ -42,6 +42,31 @@ def normalize_day(day: Optional[str]) -> Optional[str]:
     return DAY_ALIASES.get(day.strip().lower()) if day else None
 
 
+def serialize_class_with_teachers(db: Session, cls: models.ClassSchedule, scheduled_date: date) -> dict:
+    class_data = schemas.ClassScheduleResponse.model_validate(cls).model_dump()
+    teacher_uuids = resolve_effective_teachers(db, int(cls.id), int(cls.gym_id), scheduled_date)
+    class_data["effective_teacher_uuid"] = teacher_uuids[0] if teacher_uuids else None
+    teachers = (
+        db.query(models.User)
+        .options(joinedload(models.User.rank_tier))
+        .filter(models.User.user_uuid.in_(teacher_uuids), models.User.is_current.is_(True))
+        .all()
+        if teacher_uuids
+        else []
+    )
+    teachers_by_uuid = {str(teacher.user_uuid): teacher for teacher in teachers}
+    if teacher_uuids and teacher_uuids[0] in teachers_by_uuid:
+        class_data["effective_teacher"] = schemas.UserResponse.model_validate(
+            teachers_by_uuid[teacher_uuids[0]]
+        ).model_dump()
+    class_data["secondary_teachers"] = [
+        schemas.UserResponse.model_validate(teachers_by_uuid[teacher_uuid]).model_dump()
+        for teacher_uuid in teacher_uuids[1:]
+        if teacher_uuid in teachers_by_uuid
+    ]
+    return class_data
+
+
 def get_db():
     db = SessionLocal()
     try:
@@ -96,7 +121,7 @@ def list_classes(
     db: Session = Depends(get_db),
     membership: models.GymMembership = Depends(get_active_membership),
 ):
-    return (
+    classes = (
         db.query(models.ClassSchedule)
         .filter(
             models.ClassSchedule.is_current,
@@ -104,6 +129,7 @@ def list_classes(
         )
         .all()
     )
+    return [serialize_class_with_teachers(db, cls, date.today()) for cls in classes]
 
 
 @router.get("/weekly", response_model=schemas.WeeklyScheduleResponse)

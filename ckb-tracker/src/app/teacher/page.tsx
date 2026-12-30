@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Avatar } from '@/components/ui/Avatar';
 import { ProfileHeader } from '@/components/ProfileHeader';
+import { TeacherAttribution } from '@/components/TeacherAttribution';
 import { useAuth } from '@/hooks/useAuth';
 import { classesApi, attendanceApi, feedbackApi, usersApi, commentsApi, setActiveGymId } from '@/lib/api';
 import { formatDate, formatTimeInTimezone, cn, getTodayDateString } from '@/lib/utils';
@@ -593,11 +594,11 @@ export default function TeacherPage() {
                       <span className="mt-1 block font-headline font-bold text-sm break-words text-on-surface">
                         {cls.class_name}
                       </span>
-                       {cls.effective_teacher && (
-                        <span className="mt-1 block text-xs text-on-surface-variant">
-                          Teacher: {cls.effective_teacher.first_name} {cls.effective_teacher.last_name}
-                        </span>
-                       )}
+                        <TeacherAttribution
+                          teacher={cls.effective_teacher}
+                          secondaryTeachers={cls.secondary_teachers}
+                          compact
+                        />
                        {gymName && (
                          <span className="mt-1 block text-xs font-semibold text-primary-container">
                            {gymName}

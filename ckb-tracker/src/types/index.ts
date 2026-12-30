@@ -94,6 +94,9 @@ export interface ClassSchedule {
   created_date: string;
   gym?: GymLocation;
   class_type?: ClassType;
+  effective_teacher_uuid?: string;
+  effective_teacher?: User;
+  secondary_teachers?: User[];
 }
 
 export interface WeeklyScheduleClass extends ClassSchedule {

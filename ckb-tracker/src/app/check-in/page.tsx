@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { RetryState } from '@/components/ui/RetryState';
 import { Avatar } from '@/components/ui/Avatar';
+import { TeacherAttribution } from '@/components/TeacherAttribution';
 import { RankBadge } from '@/components/ui/Badge';
 import { usersApi, classesApi, attendanceApi, kioskApi } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
@@ -721,6 +722,11 @@ export default function CheckInPage() {
                             <div>
                               <p className="text-xs font-bold text-primary-container uppercase mb-1">{cls.time}</p>
                               <p className="text-sm font-bold text-on-surface leading-tight">{cls.class_name}</p>
+                              <TeacherAttribution
+                                teacher={cls.effective_teacher}
+                                secondaryTeachers={cls.secondary_teachers}
+                                compact
+                              />
                             </div>
                             <div className="min-w-[7rem]">
                               {status === 'not_checked_in' && (
