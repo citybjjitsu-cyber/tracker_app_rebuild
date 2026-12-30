@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useKiosk } from '../KioskContext';
 import { attendanceApi, classesApi } from '@/lib/api';
 import { Avatar } from '@/components/ui/Avatar';
+import { TeacherAttribution } from '@/components/TeacherAttribution';
 import { RankBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { RetryState } from '@/components/ui/RetryState';
@@ -163,6 +164,11 @@ export default function KioskSelectPage() {
                   </p>
                   <p className="text-sm text-[var(--muted-foreground)]">
                     {cls.time}
+                    <TeacherAttribution
+                      teacher={cls.effective_teacher}
+                      secondaryTeachers={cls.secondary_teachers}
+                      compact
+                    />
                     {existingStatus && (
                       <span className="block text-xs font-bold uppercase tracking-wide text-[var(--primary)] mt-1">
                         Already checked in · {existingStatus}
