@@ -183,3 +183,53 @@ def test_roster_remove_is_scoped_to_active_gym(client, headers, db_session):
     assert response.status_code == 200
     db_session.refresh(roster)
     assert roster.is_current is False
+
+
+def test_roster_update_cannot_leave_a_class_without_primary(client, headers, db_session):
+    teacher_uuid = _add_teacher(db_session)
+    response = client.post(
+        "/class-teacher-rosters/",
+        headers=headers,
+        json={"class_id": 1, "teacher_uuid": teacher_uuid, "assignment_role": "primary"},
+    )
+    assert response.status_code == 200
+
+    roster_id = response.json()["id"]
+    update = client.put(
+        f"/class-teacher-rosters/{roster_id}",
+        headers=headers,
+        json={"assignment_role": "secondary"},
+    )
+
+    assert update.status_code == 409
+    assert "primary roster" in update.json()["detail"]
+
+
+def test_primary_roster_cannot_be_removed_before_secondary_roster(client, headers, db_session):
+    primary_uuid = _add_teacher(db_session)
+    secondary_uuid = _add_teacher(
+        db_session,
+        teacher_uuid="teacher-uuid-0000-0000-000000000005",
+        first_name="Secondary",
+    )
+    primary = client.post(
+        "/class-teacher-rosters/",
+        headers=headers,
+        json={"class_id": 1, "teacher_uuid": primary_uuid, "assignment_role": "primary"},
+    )
+    assert primary.status_code == 200
+
+    secondary = client.post(
+        "/class-teacher-rosters/",
+        headers=headers,
+        json={"class_id": 1, "teacher_uuid": secondary_uuid, "assignment_role": "secondary"},
+    )
+    assert secondary.status_code == 200
+
+    removal = client.delete(
+        f"/class-teacher-rosters/{primary.json()['id']}",
+        headers=headers,
+    )
+
+    assert removal.status_code == 409
+    assert "secondary teachers" in removal.json()["detail"]
